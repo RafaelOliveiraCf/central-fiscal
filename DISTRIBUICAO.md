@@ -35,6 +35,13 @@ git add .
 git commit -m "feat: Central Fiscal v1.0.0 — captura, relatórios e diagnóstico"
 gh auth login
 gh repo create central-fiscal --private --source=. --remote=origin --push
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+**Repositório atual:** https://github.com/RafaelOliveiraCf/central-fiscal (privado)
+
+> Se o repositório já existir: `git remote add origin https://github.com/RafaelOliveiraCf/central-fiscal.git` e `git push -u origin main`.
 
 ---
 
