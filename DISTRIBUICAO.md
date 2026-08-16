@@ -35,11 +35,6 @@ git add .
 git commit -m "feat: Central Fiscal v1.0.0 — captura, relatórios e diagnóstico"
 gh auth login
 gh repo create central-fiscal --private --source=. --remote=origin --push
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-> Se o repositório já existir: `git remote add origin https://github.com/SEU_USUARIO/central-fiscal.git` e `git push -u origin main`.
 
 ---
 
@@ -54,7 +49,7 @@ git push origin v1.0.0
 
 ### Passo a passo
 
-1. [ ] Clonar: `git clone https://github.com/SEU_USUARIO/central-fiscal.git`
+1. [ ] Clonar: `git clone https://github.com/RafaelOliveiraCf/central-fiscal.git`
 2. [ ] Entrar na pasta e dar duplo clique em **`iniciar.bat`**
 3. [ ] Copiar `.env.example` → `.env` (o `iniciar.bat` faz isso na 1ª vez)
 4. [ ] (Opcional) Preencher chaves de CNPJ no `.env`
