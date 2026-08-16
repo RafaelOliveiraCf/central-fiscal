@@ -21,6 +21,13 @@ if not exist ".venv\Scripts\python.exe" (
 echo Instalando dependencias...
 ".venv\Scripts\python.exe" -m pip install -q --upgrade pip
 ".venv\Scripts\python.exe" -m pip install -q -r requirements.txt
+if errorlevel 1 (
+    echo.
+    echo ERRO: Falha ao instalar dependencias. Verifique sua conexao e o Python 3.11+.
+    echo Tente manualmente: .venv\Scripts\python.exe -m pip install -r requirements.txt
+    pause
+    exit /b 1
+)
 
 if not exist ".env" (
     if exist ".env.example" copy .env.example .env >nul
