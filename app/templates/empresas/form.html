@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Nova empresa — Central Fiscal{% endblock %}
+{% block content %}
+<div class="app-page">
+  <header class="dashboard-hero app-hero-left">
+    <h1>Cadastrar empresa</h1>
+    <p class="subtitle">Informe o CNPJ — os dados serão consultados automaticamente nas APIs da Receita</p>
+  </header>
+
+  {% if erro %}
+  <div class="alert alert-erro">{{ erro }}</div>
+  {% endif %}
+
+  <section class="dashboard-panel">
+    <h2>Dados da empresa</h2>
+    <form method="post" action="/empresas/nova" class="page-form">
+      <div class="form-group">
+        <label for="cnpj">CNPJ</label>
+        <input type="text" id="cnpj" name="cnpj" placeholder="00.000.000/0000-00" required autofocus>
+      </div>
+      <div class="page-form-acoes">
+        <button type="submit" class="btn btn-primary">Consultar e cadastrar</button>
+        <a href="/empresas" class="btn btn-secondary">Cancelar</a>
+      </div>
+    </form>
+  </section>
+
+  <section class="dashboard-panel page-info-panel">
+    <p class="page-info-text">
+      Após o cadastro, o sistema tentará vincular automaticamente o certificado digital instalado no Windows
+      cujo CNPJ corresponda ao da empresa.
+    </p>
+  </section>
+</div>
+{% endblock %}

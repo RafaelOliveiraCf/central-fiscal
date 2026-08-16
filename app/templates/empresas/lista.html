@@ -1,0 +1,317 @@
+{% extends "base.html" %}
+{% block main_class %} main-wide{% endblock %}
+{% block title %}Empresas — Central Fiscal{% endblock %}
+{% block content %}
+<div class="app-page app-page-wide">
+  <header class="dashboard-hero app-hero-left">
+    <h1>Empresas</h1>
+    <p class="subtitle" id="subtitle-empresas">{{ empresas|length }} empresa(s) cadastrada(s)</p>
+  </header>
+
+  {% if msg %}
+  <div class="alert alert-sucesso">{{ msg }}</div>
+  {% endif %}
+  {% if erro %}
+  <div class="alert alert-erro">{{ erro }}</div>
+  {% endif %}
+
+  <section class="dashboard-panel">
+    <div class="page-toolbar">
+      <a href="/empresas/nova" class="btn btn-primary">Nova empresa</a>
+      <a href="/empresas/lote" class="btn btn-secondary">Importar Excel</a>
+      {% if empresas %}
+      <form method="post" action="/empresas/atualizar-cadastro" class="form-inline"
+            onsubmit="return confirm('Reconsultar o cadastro de todas as empresas na API de CNPJ? Isso pode levar alguns minutos.')">
+        <button type="submit" class="btn btn-secondary">Atualizar cadastro de todas</button>
+      </form>
+      <button type="submit" form="form-empresas" class="btn btn-danger" id="btn-remover-selecionadas" hidden>
+        Remover selecionadas
+      </button>
+      <button type="button" class="btn btn-secondary" id="btn-alterar-contador" hidden>
+        Alterar contador
+      </button>
+      <span id="contador-selecionadas" class="contador-selecionadas" hidden></span>
+      {% endif %}
+      <input
+        type="search"
+        id="busca-empresas"
+        value="{{ busca }}"
+        placeholder="Buscar por CNPJ ou razão social..."
+        class="search-input page-search"
+        autocomplete="off"
+      >
+    </div>
+
+    {% if empresas %}
+    <form method="post" action="/empresas/excluir" id="form-empresas"
+          onsubmit="return confirmarExclusao()">
+      <div class="table-wrap table-wrap-inset table-scroll">
+        <table class="table-empresas dashboard-table">
+          <thead>
+            <tr>
+              <th style="width:40px">
+                <input type="checkbox" id="selecionar-todas" title="Selecionar todas">
+              </th>
+              <th>CNPJ</th>
+              <th>Razão Social</th>
+              <th>Município/UF</th>
+              <th>Cadastro NFSe</th>
+              <th>Inscrição Estadual</th>
+              <th>Situação IE</th>
+              <th>Certificado</th>
+              <th>Rota nacional</th>
+              <th>Contador</th>
+              <th style="width:120px">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="lista-empresas">
+            {% for empresa in empresas %}
+            <tr class="linha-empresa" data-search="{{ empresa.cnpj }} {{ empresa.cnpj_formatado }} {{ empresa.razao_social }} {{ empresa.nome_fantasia or '' }} {{ empresa.municipio or '' }} {{ empresa.uf or '' }} {{ empresa.cadastro_nfse_label }} {{ empresa.cadastro_economico or '' }} {{ empresa.inscricao_estadual or '' }} {{ empresa.situacao_inscricao_estadual or '' }} {{ empresa.rota_nacional_label }} {% if contador_por_id is defined %}{{ contador_por_id.get(empresa.id, '') }}{% endif %}">
+              <td>
+                <input type="checkbox" name="empresa_ids" value="{{ empresa.id }}" class="chk-empresa">
+              </td>
+              <td>{{ empresa.cnpj_formatado }}</td>
+              <td>{{ empresa.razao_social }}</td>
+              <td>{{ empresa.municipio or '—' }}{% if empresa.uf %}/{{ empresa.uf }}{% endif %}</td>
+              <td>
+                <span class="badge {{ empresa.cadastro_nfse_classe }}" title="{% if empresa.eh_panambi and not empresa.cadastro_economico %}Importe o Relatorio.xlsx da prefeitura para vincular o cadastro econômico{% elif empresa.eh_panambi %}Cadastro econômico Panambi{% else %}NFSe via Ambiente Nacional (ADN){% endif %}">
+                  {{ empresa.cadastro_nfse_label }}
+                </span>
+              </td>
+              <td>
+                {% if empresa.inscricao_estadual %}
+                <span class="ie-numero">{{ empresa.inscricao_estadual }}</span>
+                {% else %}
+                <span class="badge {{ empresa.inscricao_estadual_classe }}">Sem IE</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if empresa.inscricao_estadual %}
+                <span class="badge {{ empresa.inscricao_estadual_classe }}">{{ empresa.situacao_inscricao_label }}</span>
+                {% else %}
+                —
+                {% endif %}
+              </td>
+              <td>
+                <span class="badge {{ empresa.status_certificado_classe }}">
+                  {{ empresa.status_certificado_label }}
+                </span>
+              </td>
+              <td>
+                {% if empresa.nfe_nacional_aplicavel %}
+                <span class="badge {{ empresa.rota_nacional_classe }}" title="{{ empresa.rota_nacional_titulo }}">
+                  {{ empresa.rota_nacional_label }}
+                </span>
+                {% else %}
+                —
+                {% endif %}
+              </td>
+              <td>
+                {% if empresa.uf in ['RS', 'SC'] %}
+                <span class="contador-label" title="Certificado do contador para rotas RS/SC">{% if contador_por_id is defined %}{{ contador_por_id.get(empresa.id, '—') }}{% elif empresa.uf in ['RS', 'SC'] %}Automático{% else %}—{% endif %}</span>
+                {% else %}
+                —
+                {% endif %}
+              </td>
+              <td class="acoes-cell">
+                <a href="/empresas/{{ empresa.id }}">Ver</a>
+                <button type="button" class="btn-icon-danger"
+                        title="Remover empresa"
+                        aria-label="Remover {{ empresa.razao_social }}"
+                        data-id="{{ empresa.id }}"
+                        data-nome="{{ empresa.razao_social }}"
+                        onclick="removerUma(this)">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="3 6 5 6 21 6"></polyline>
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    <line x1="10" y1="11" x2="10" y2="17"></line>
+                    <line x1="14" y1="11" x2="14" y2="17"></line>
+                  </svg>
+                </button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p id="sem-resultados-busca" class="page-empty page-empty-compact" hidden>Nenhuma empresa encontrada para esta busca.</p>
+    </form>
+    {% else %}
+    <div class="page-empty">
+      <p>Nenhuma empresa cadastrada.</p>
+      <p><a href="/empresas/nova">Cadastrar primeira empresa</a></p>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+{% if contador_opcoes %}
+<dialog id="dialog-contador-lote" class="dialog-contador">
+  <form method="post" action="/empresas/contador-lote" id="form-contador-lote">
+    <h2>Alterar contador</h2>
+    <p class="subtitle" id="dialog-contador-texto"></p>
+    <label for="contador-lote-select">Certificado do contador</label>
+    <select name="contador_thumbprint" id="contador-lote-select" class="select-contador">
+      <option value="">Automático (fallback inteligente)</option>
+      {% for c in contador_opcoes %}
+      <option value="{{ c.thumbprint }}">{{ c.nome }}</option>
+      {% endfor %}
+    </select>
+    <div id="contador-lote-ids"></div>
+    <div class="dialog-acoes">
+      <button type="button" class="btn btn-secondary" id="btn-cancelar-contador">Cancelar</button>
+      <button type="submit" class="btn btn-primary">Salvar</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+
+<script>
+  const chkTodas = document.getElementById('selecionar-todas');
+  const inputBusca = document.getElementById('busca-empresas');
+  const subtitle = document.getElementById('subtitle-empresas');
+  const semResultados = document.getElementById('sem-resultados-busca');
+  const linhasEmpresa = () => Array.from(document.querySelectorAll('.linha-empresa'));
+  const btnRemover = document.getElementById('btn-remover-selecionadas');
+  const btnAlterarContador = document.getElementById('btn-alterar-contador');
+  const contador = document.getElementById('contador-selecionadas');
+  const dialogContador = document.getElementById('dialog-contador-lote');
+  const formContadorLote = document.getElementById('form-contador-lote');
+  const contadorLoteIds = document.getElementById('contador-lote-ids');
+  const dialogContadorTexto = document.getElementById('dialog-contador-texto');
+  const totalEmpresas = {{ empresas|length }};
+
+  function normalizarTexto(texto) {
+    return (texto || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  }
+
+  function linhaCorresponde(linha, termo) {
+    const busca = normalizarTexto(termo).trim();
+    if (!busca) return true;
+
+    const texto = normalizarTexto(linha.dataset.search || '');
+    if (texto.includes(busca)) return true;
+
+    const buscaDigitos = busca.replace(/\D/g, '');
+    if (buscaDigitos) {
+      const textoDigitos = texto.replace(/\D/g, '');
+      return textoDigitos.includes(buscaDigitos);
+    }
+    return false;
+  }
+
+  function filtrarEmpresas() {
+    const termo = inputBusca ? inputBusca.value : '';
+    let visiveis = 0;
+
+    linhasEmpresa().forEach((linha) => {
+      const mostrar = linhaCorresponde(linha, termo);
+      linha.hidden = !mostrar;
+      if (mostrar) visiveis += 1;
+    });
+
+    if (subtitle) {
+      const termoAtivo = termo.trim().length > 0;
+      subtitle.textContent = termoAtivo
+        ? `${visiveis} de ${totalEmpresas} empresa(s)`
+        : `${totalEmpresas} empresa(s) cadastrada(s)`;
+    }
+
+    if (semResultados) {
+      const temLinhas = linhasEmpresa().length > 0;
+      semResultados.hidden = visiveis > 0 || !temLinhas;
+    }
+
+    atualizarSelecao();
+  }
+
+  function atualizarSelecao() {
+    const visiveis = linhasEmpresa().filter((linha) => !linha.hidden);
+    const selecionadas = visiveis.filter((linha) => linha.querySelector('.chk-empresa:checked')).length;
+    const temSelecao = selecionadas > 0;
+
+    if (btnRemover) btnRemover.hidden = !temSelecao;
+    if (btnAlterarContador) {
+      btnAlterarContador.hidden = selecionadas < 2;
+    }
+    if (contador) {
+      contador.hidden = !temSelecao;
+      contador.textContent = temSelecao
+        ? selecionadas + ' selecionada(s)'
+        : '';
+    }
+
+    if (chkTodas && visiveis.length > 0) {
+      chkTodas.checked = selecionadas === visiveis.length;
+      chkTodas.indeterminate = selecionadas > 0 && selecionadas < visiveis.length;
+    } else if (chkTodas) {
+      chkTodas.checked = false;
+      chkTodas.indeterminate = false;
+    }
+  }
+
+  if (chkTodas) {
+    chkTodas.addEventListener('change', () => {
+      linhasEmpresa()
+        .filter((linha) => !linha.hidden)
+        .forEach((linha) => {
+          const chk = linha.querySelector('.chk-empresa');
+          if (chk) chk.checked = chkTodas.checked;
+        });
+      atualizarSelecao();
+    });
+  }
+
+  document.querySelectorAll('.chk-empresa').forEach((c) => {
+    c.addEventListener('change', atualizarSelecao);
+  });
+
+  if (inputBusca) {
+    inputBusca.addEventListener('input', filtrarEmpresas);
+    filtrarEmpresas();
+  }
+
+  if (btnAlterarContador && dialogContador && formContadorLote) {
+    btnAlterarContador.addEventListener('click', () => {
+      const ids = Array.from(document.querySelectorAll('.chk-empresa:checked')).map((c) => c.value);
+      if (ids.length < 2) return;
+      if (contadorLoteIds) {
+        contadorLoteIds.innerHTML = ids.map((id) =>
+          `<input type="hidden" name="empresa_ids" value="${id}">`
+        ).join('');
+      }
+      if (dialogContadorTexto) {
+        dialogContadorTexto.textContent =
+          `Definir contador para ${ids.length} empresas selecionadas.`;
+      }
+      dialogContador.showModal();
+    });
+    document.getElementById('btn-cancelar-contador')?.addEventListener('click', () => {
+      dialogContador.close();
+    });
+  }
+
+  function confirmarExclusao() {
+    const n = document.querySelectorAll('.chk-empresa:checked').length;
+    if (n === 0) return false;
+    const texto = n === 1
+      ? 'Remover 1 empresa selecionada?'
+      : `Remover ${n} empresas selecionadas?`;
+    return confirm(texto);
+  }
+
+  function removerUma(btn) {
+    const id = btn.dataset.id;
+    const nome = btn.dataset.nome;
+    if (!confirm('Remover a empresa "' + nome + '" do cadastro?')) return;
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/empresas/' + id + '/excluir';
+    document.body.appendChild(form);
+    form.submit();
+  }
+</script>
+{% endblock %}

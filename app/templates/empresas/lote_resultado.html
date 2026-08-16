@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Resultado da importação — Central Fiscal{% endblock %}
+{% block content %}
+<h1>Importação concluída</h1>
+{% if resultado.formato == 'panambi' and not resultado.linhas %}
+<p class="subtitle">Carteira Panambi — {{ resultado.panambi.total_linhas if resultado.panambi else 0 }} cadastro(s)</p>
+{% else %}
+<p class="subtitle">{{ resultado.total_linhas }} linha(s) processada(s) — formato {{ resultado.formato }}</p>
+{% endif %}
+
+{% if panambi_erro %}
+<div class="alert alert-erro">{{ panambi_erro }}</div>
+{% endif %}
+{% if panambi_msg %}
+<div class="alert alert-sucesso">{{ panambi_msg }}</div>
+{% endif %}
+
+<div class="cards">
+  <div class="card"><div class="valor" style="color:var(--ok)">{{ resultado.cadastradas }}</div><div class="label">Cadastradas</div></div>
+  <div class="card"><div class="valor" style="color:var(--alerta)">{{ resultado.ja_existiam }}</div><div class="label">Já existiam</div></div>
+  <div class="card"><div class="valor">{{ resultado.reativadas }}</div><div class="label">Reativadas</div></div>
+  <div class="card"><div class="valor" style="color:var(--erro)">{{ resultado.erros }}</div><div class="label">Erros</div></div>
+</div>
+
+{% if resultado.panambi %}
+<div class="cards" style="margin-top:1rem">
+  <div class="card"><div class="valor" style="color:var(--ok)">{{ resultado.panambi.vinculados }}</div><div class="label">Panambi vinculados</div></div>
+  <div class="card"><div class="valor">{{ resultado.panambi.atualizados }}</div><div class="label">Atualizados</div></div>
+  <div class="card"><div class="valor" style="color:var(--alerta)">{{ resultado.panambi.sem_vinculo }}</div><div class="label">Sem vínculo</div></div>
+  <div class="card"><div class="valor" style="color:var(--erro)">{{ resultado.panambi.ambiguos }}</div><div class="label">Ambíguos</div></div>
+</div>
+{% endif %}
+
+<div class="toolbar">
+  <a href="/empresas" class="btn btn-primary">Ver empresas</a>
+  <a href="/empresas/lote" class="btn btn-secondary">Nova importação</a>
+</div>
+
+{% if resultado.linhas %}
+<div class="section">
+  <h2>Empresas (CNPJ)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Linha</th>
+          <th>CNPJ</th>
+          <th>Razão Social</th>
+          <th>Cadastro</th>
+          <th>Status</th>
+          <th>Observação</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in resultado.linhas %}
+        <tr>
+          <td>{{ item.linha }}</td>
+          <td>{{ item.cnpj_formatado }}</td>
+          <td>{{ item.razao_social or '—' }}</td>
+          <td>{{ item.cadastro_economico or '—' }}</td>
+          <td>
+            {% if item.status == 'Cadastrada' %}
+            <span class="badge status-ok">{{ item.status }}</span>
+            {% elif item.status == 'Erro' %}
+            <span class="badge status-erro">{{ item.status }}</span>
+            {% else %}
+            <span class="badge status-alerta">{{ item.status }}</span>
+            {% endif %}
+          </td>
+          <td>{{ item.mensagem }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if resultado.panambi and resultado.panambi.linhas %}
+<div class="section">
+  <h2>Vínculo Panambi (cadastro econômico)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Linha</th>
+          <th>Cadastro</th>
+          <th>Razão Social</th>
+          <th>CNPJ</th>
+          <th>Status</th>
+          <th>Observação</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in resultado.panambi.linhas %}
+        <tr>
+          <td>{{ item.linha }}</td>
+          <td>{{ item.cadastro_economico }}</td>
+          <td>{{ item.razao_social }}</td>
+          <td>{{ item.cnpj or '—' }}</td>
+          <td>{{ item.status }}</td>
+          <td>{{ item.mensagem }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="section" style="margin-top:2rem">
+  <h2>Importar carteira Panambi (opcional)</h2>
+  <p class="subtitle">
+    Se você importou apenas CNPJs, envie agora o <strong>Relatorio.xlsx</strong> exportado no portal Atende.Net
+    (Consultar Econômico) para vincular os códigos econômicos às empresas já cadastradas.
+  </p>
+  <form method="post" action="/empresas/lote/panambi" enctype="multipart/form-data" class="section" style="padding:0">
+    <div class="form-group">
+      <label for="arquivo_panambi">Relatorio.xlsx (carteira Panambi)</label>
+      <input type="file" id="arquivo_panambi" name="arquivo_panambi" accept=".xlsx" required>
+    </div>
+    <button type="submit" class="btn btn-secondary">Vincular cadastros Panambi</button>
+  </form>
+</div>
+{% endblock %}

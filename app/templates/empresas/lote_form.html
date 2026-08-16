@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Importar empresas — Central Fiscal{% endblock %}
+{% block content %}
+<div class="app-page">
+  <header class="dashboard-hero app-hero-left">
+    <p class="page-back">
+      <a href="/empresas" class="btn btn-secondary btn-sm">← Voltar</a>
+    </p>
+    <h1>Importar empresas por Excel</h1>
+    <p class="subtitle">Cadastre várias empresas de uma vez a partir de uma planilha</p>
+  </header>
+
+  <section class="dashboard-panel">
+    <div class="page-toolbar">
+      <a href="/empresas/lote/modelo" class="btn btn-secondary">Baixar modelo Excel</a>
+    </div>
+
+    <div class="alert alert-info page-alert-inline">
+      <strong>Formatos aceitos:</strong>
+      <ol class="page-lista-info">
+        <li><strong>CNPJ</strong> — uma coluna <code>CNPJ</code> por linha (consulta automática na Receita)</li>
+        <li><strong>CNPJ + Panambi</strong> — colunas <code>CNPJ</code>, <code>CadastroEconomico</code> e opcionalmente <code>Serie</code></li>
+        <li><strong>Relatorio.xlsx</strong> — export da prefeitura (Consultar Econômico): cadastra por CNPJ quando houver e vincula o código econômico</li>
+      </ol>
+    </div>
+
+    {% if erro %}
+    <div class="alert alert-erro">{{ erro }}</div>
+    {% endif %}
+
+    <form method="post" action="/empresas/lote" enctype="multipart/form-data" class="page-form">
+      <div class="form-group">
+        <label for="arquivo">Arquivo Excel (.xlsx)</label>
+        <input type="file" id="arquivo" name="arquivo" accept=".xlsx,.xls" required>
+      </div>
+      <button type="submit" class="btn btn-primary">Importar empresas</button>
+    </form>
+  </section>
+
+  <section class="dashboard-panel page-info-panel">
+    <p class="page-info-text">
+      A importação por CNPJ consulta as APIs com intervalo entre cada empresa para evitar bloqueio.
+      Após importar só CNPJs, você pode vincular a carteira Panambi na tela de resultado.
+    </p>
+  </section>
+</div>
+{% endblock %}

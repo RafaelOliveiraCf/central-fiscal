@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}Relatórios — Central Fiscal{% endblock %}
+{% block content %}
+{% set mes_padrao = competencia_padrao.split('/')[0] if competencia_padrao and '/' in competencia_padrao else '' %}
+{% set ano_padrao = competencia_padrao.split('/')[1] if competencia_padrao and '/' in competencia_padrao else ano_atual|string %}
+
+<div class="app-page relatorios-page">
+  <header class="dashboard-hero relatorios-hero">
+    <h1>Relatórios de retenções</h1>
+    <p class="subtitle">Exporte planilha Excel com IRRF, CSLL, PIS, COFINS, INSS e ISS por empresa e competência</p>
+  </header>
+
+  <div class="relatorios-layout">
+    <section class="dashboard-panel relatorios-form-panel">
+      <div class="relatorios-form-header">
+        <div>
+          <h2>Gerar relatório</h2>
+          <p class="dashboard-analytics-desc">
+            Filtre por empresa e período. O download inicia automaticamente após a geração.
+          </p>
+        </div>
+        <span class="relatorios-formato-badge">.xlsx</span>
+      </div>
+
+      <form id="form-relatorio" class="relatorios-form" method="get" action="/api/relatorios/retencoes">
+        <div class="relatorios-filtros-grid">
+          <label class="dashboard-filtro relatorios-filtro relatorios-filtro-empresa">
+            <span>Empresa</span>
+            <select name="empresa_id" class="input-select">
+              <option value="">Todas as empresas</option>
+              {% for emp in empresas %}
+              <option value="{{ emp.id }}">{{ emp.razao_social }}</option>
+              {% endfor %}
+            </select>
+          </label>
+
+          <div class="relatorios-periodo">
+            <label class="dashboard-filtro relatorios-filtro">
+              <span>Mês</span>
+              <select name="mes" class="input-select input-select-ano" aria-label="Mês da competência">
+                <option value="">Todos</option>
+                {% set meses = [
+                  ('01', 'Janeiro'), ('02', 'Fevereiro'), ('03', 'Março'), ('04', 'Abril'),
+                  ('05', 'Maio'), ('06', 'Junho'), ('07', 'Julho'), ('08', 'Agosto'),
+                  ('09', 'Setembro'), ('10', 'Outubro'), ('11', 'Novembro'), ('12', 'Dezembro')
+                ] %}
+                {% for valor, nome in meses %}
+                <option value="{{ valor }}" {% if valor == mes_padrao %}selected{% endif %}>{{ nome }}</option>
+                {% endfor %}
+              </select>
+            </label>
+
+            <label class="dashboard-filtro relatorios-filtro dashboard-filtro-ano">
+              <span>Ano</span>
+              <select name="ano" class="input-select input-select-ano">
+                {% for y in range(ano_atual, ano_atual - 4, -1) %}
+                <option value="{{ y }}" {% if y|string == ano_padrao %}selected{% endif %}>{{ y }}</option>
+                {% endfor %}
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="relatorios-acoes">
+          <button type="submit" class="btn btn-primary" id="btn-relatorio">
+            <span class="relatorios-btn-label">Baixar Excel</span>
+          </button>
+          <p class="relatorios-acoes-hint">Apenas notas com retenção identificada no XML entram no relatório.</p>
+        </div>
+        <p id="relatorio-erro" class="dashboard-erro relatorios-erro" hidden></p>
+      </form>
+    </section>
+
+    <aside class="relatorios-aside">
+      <section class="dashboard-panel relatorios-info-card">
+        <h3 class="relatorios-info-titulo">Abas do arquivo</h3>
+        <ul class="relatorios-abas-lista">
+          <li>
+            <span class="relatorios-aba-nome">Resumo</span>
+            <span class="relatorios-aba-desc">Totais por empresa e competência</span>
+          </li>
+          <li>
+            <span class="relatorios-aba-nome">Notas</span>
+            <span class="relatorios-aba-desc">Detalhamento por documento fiscal</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="dashboard-panel relatorios-info-card">
+        <h3 class="relatorios-info-titulo">Tributos analisados</h3>
+        <div class="relatorios-tributos">
+          <span class="relatorios-tributo">IRRF</span>
+          <span class="relatorios-tributo">CSLL</span>
+          <span class="relatorios-tributo">PIS</span>
+          <span class="relatorios-tributo">COFINS</span>
+          <span class="relatorios-tributo">INSS</span>
+          <span class="relatorios-tributo">ISS</span>
+        </div>
+      </section>
+
+      <section class="dashboard-panel relatorios-info-card relatorios-dica">
+        <h3 class="relatorios-info-titulo">Dica</h3>
+        <p>
+          Para conferência mensal, selecione mês e ano. Para visão anual de uma empresa,
+          deixe o mês em <strong>Todos</strong> e escolha o ano desejado.
+        </p>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const form = document.getElementById("form-relatorio");
+  const erroEl = document.getElementById("relatorio-erro");
+  const btn = document.getElementById("btn-relatorio");
+  const btnLabel = btn && btn.querySelector(".relatorios-btn-label");
+  if (!form) return;
+
+  form.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    erroEl.hidden = true;
+
+    if (btn) {
+      btn.disabled = true;
+      if (btnLabel) btnLabel.textContent = "Gerando…";
+    }
+
+    const params = new URLSearchParams();
+    const empresaId = form.empresa_id.value;
+    const mes = form.mes.value;
+    const ano = form.ano.value;
+
+    if (empresaId) params.set("empresa_id", empresaId);
+    if (mes && ano) {
+      params.set("competencia", `${mes}/${ano}`);
+    } else if (ano) {
+      params.set("ano", ano);
+    }
+
+    const url = `/api/relatorios/retencoes?${params.toString()}`;
+
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        let msg = "Não foi possível gerar o relatório.";
+        try {
+          const data = await resp.json();
+          if (data.detail) msg = data.detail;
+        } catch (_) {}
+        throw new Error(msg);
+      }
+
+      const blob = await resp.blob();
+      const disposition = resp.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename=\"?([^\";]+)\"?/i);
+      const nome = match ? match[1] : "retencoes.xlsx";
+
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = nome;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    } catch (err) {
+      erroEl.textContent = err.message || "Erro ao gerar relatório.";
+      erroEl.hidden = false;
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        if (btnLabel) btnLabel.textContent = "Baixar Excel";
+      }
+    }
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}{{ empresa.razao_social }} — Central Fiscal{% endblock %}
+{% block content %}
+<div class="app-page">
+  <header class="dashboard-hero app-hero-left">
+    <p class="page-back">
+      <a href="/empresas" class="btn btn-secondary btn-sm">← Voltar</a>
+    </p>
+    <h1>{{ empresa.razao_social }}</h1>
+    <p class="subtitle">{{ empresa.cnpj_formatado }}{% if empresa.nome_fantasia %} — {{ empresa.nome_fantasia }}{% endif %}</p>
+  </header>
+
+  {% if msg %}
+  <div class="alert alert-sucesso">{{ msg }}</div>
+  {% endif %}
+  {% if erro %}
+  <div class="alert alert-erro">{{ erro }}</div>
+  {% endif %}
+
+  <div class="alert {% if empresa.certificado_status == 'vinculado' %}alert-sucesso{% elif empresa.certificado_status == 'nao_encontrado' %}alert-erro{% else %}alert-info{% endif %}">
+    Certificado: <strong>{{ empresa.status_certificado_label }}</strong>
+    {% if empresa.certificado_validade %}
+    — válido até {{ empresa.certificado_validade.strftime('%d/%m/%Y') }}
+    {% endif %}
+  </div>
+
+  <section class="dashboard-panel">
+    <h2>Dados cadastrais</h2>
+    <div class="detail-grid">
+      <div class="detail-item"><label>Situação cadastral</label><span>{{ empresa.situacao_cadastral or '—' }}</span></div>
+      <div class="detail-item"><label>Inscrição Estadual</label><span>{% if empresa.inscricao_estadual %}{{ empresa.inscricao_estadual }} — {{ empresa.situacao_inscricao_estadual or '—' }}{% else %}Sem IE{% endif %}</span></div>
+      <div class="detail-item"><label>CNAE</label><span>{{ empresa.cnae or '—' }}</span></div>
+      <div class="detail-item"><label>Endereço</label><span>{{ empresa.endereco_completo or '—' }}</span></div>
+      <div class="detail-item"><label>Fonte dos dados</label><span>{{ empresa.api_fonte or '—' }}</span></div>
+      {% if empresa.uf in ['RS', 'SC'] %}
+      <div class="detail-item detail-item-full">
+        <label>Contador (rotas RS/SC)</label>
+        {% if contador_opcoes %}
+        <form method="post" action="/empresas/{{ empresa.id }}/contador" class="form-contador-empresa">
+          <select name="contador_thumbprint" class="select-contador">
+            <option value="" {% if not empresa.contador_thumbprint %}selected{% endif %}>Automático (fallback inteligente)</option>
+            {% for c in contador_opcoes %}
+            <option value="{{ c.thumbprint }}" {% if empresa.contador_thumbprint == c.thumbprint %}selected{% endif %}>{{ c.nome }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn btn-secondary btn-sm">Salvar contador</button>
+        </form>
+        <p class="hint-contador">Atual: <strong>{{ contador_label }}</strong>. Na captura, o sistema tenta o contador salvo e, se a SEFAZ rejeitar (8002), testa os demais e grava o vínculo que funcionar.</p>
+        {% else %}
+        <span>{{ contador_label }} — <a href="/certificados">marque um certificado como contador</a></span>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% if empresa.eh_panambi %}
+      <div class="detail-item"><label>Rota NFSe</label><span>Panambi/RS (Atende.Net)</span></div>
+      <div class="detail-item"><label>Cadastro econômico</label><span>{{ empresa.cadastro_economico or '—' }}</span></div>
+      <div class="detail-item"><label>Série NFSe</label><span>{{ empresa.nfse_serie or '1' }}</span></div>
+      {% else %}
+      <div class="detail-item"><label>Rota NFSe</label><span>Nacional (ADN)</span></div>
+      {% if empresa.nfe_nacional_aplicavel %}
+      <div class="detail-item">
+        <label>Rota NFe nacional</label>
+        <span class="badge {{ empresa.rota_nacional_classe }}" title="{{ empresa.rota_nacional_titulo }}">
+          {{ empresa.rota_nacional_label }}
+        </span>
+      </div>
+      {% endif %}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="dashboard-panel">
+    <h2>Ações</h2>
+    <div class="page-toolbar">
+      <form method="post" action="/empresas/{{ empresa.id }}/atualizar-cadastro" class="form-inline">
+        <button type="submit" class="btn btn-primary">Atualizar cadastro</button>
+      </form>
+      <form method="post" action="/certificados/atualizar" class="form-inline">
+        <input type="hidden" name="empresa_id" value="{{ empresa.id }}">
+        <button type="submit" class="btn btn-secondary">Atualizar vínculo de certificado</button>
+      </form>
+      <form method="post" action="/empresas/{{ empresa.id }}/excluir" class="form-inline"
+            onsubmit="return confirm('Remover esta empresa do cadastro?')">
+        <button type="submit" class="btn btn-danger">Remover empresa</button>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}

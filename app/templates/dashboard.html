@@ -1,0 +1,295 @@
+{% extends "base.html" %}
+{% block title %}Início — Central Fiscal{% endblock %}
+{% block content %}
+<div class="dashboard">
+  <header class="dashboard-hero">
+    <h1>Central Fiscal</h1>
+    <p class="subtitle">Captura de notas fiscais e relatório de retenções</p>
+  </header>
+
+  {% if job_ativo %}
+  <div class="dashboard-alerta">
+    <strong>Captura em andamento</strong>
+    <span>Job #{{ job_ativo.id }} — competência {{ job_ativo.competencia }} — {{ job_ativo.empresas_concluidas }}/{{ job_ativo.total_empresas }} empresas</span>
+    <a href="/captura" class="btn btn-primary btn-sm">Ver progresso</a>
+  </div>
+  {% endif %}
+
+  <section class="dashboard-panel dashboard-acoes">
+    <h2>Ações rápidas</h2>
+    <div class="dashboard-acoes-grid">
+      <a href="/empresas/nova" class="btn btn-primary">Cadastrar empresa</a>
+      <a href="/empresas/lote" class="btn btn-secondary">Importar Excel</a>
+      <a href="/certificados" class="btn btn-secondary">Certificados</a>
+      <a href="/captura" class="btn btn-secondary">Notas Fiscais</a>
+      <a href="/relatorios" class="btn btn-secondary">Gerar relatório</a>
+      <a href="/empresas" class="btn btn-secondary">Ver empresas</a>
+    </div>
+  </section>
+
+  <section class="dashboard-panel dashboard-analytics" id="dashboard-analytics">
+    <div class="dashboard-panel-header dashboard-analytics-header">
+      <div>
+        <h2>Análise por empresa</h2>
+        <p class="dashboard-analytics-desc">Notas por mês, faturamento anual e retenções com base nos XMLs capturados.</p>
+      </div>
+      <div class="dashboard-filtros">
+        <div class="dashboard-selecao-empresa">
+          <label class="dashboard-filtro dashboard-filtro-empresa">
+            <span>Empresa</span>
+            <select id="analytics-empresa" class="input-select">
+              {% for emp in empresas_dashboard %}
+              <option value="{{ emp.id }}" {% if loop.first %}selected{% endif %}>{{ emp.razao_social }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="dashboard-filtro dashboard-filtro-ano">
+            <span>Ano</span>
+            <select id="analytics-ano" class="input-select input-select-ano">
+              {% for y in range(ano_atual, ano_atual - 4, -1) %}
+              <option value="{{ y }}" {% if y == ano_atual %}selected{% endif %}>{{ y }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <p id="analytics-loading" class="dashboard-vazio" hidden>Carregando dados…</p>
+    <p id="analytics-placeholder" class="dashboard-vazio">Selecione uma empresa para ver os gráficos.</p>
+    <p id="analytics-erro" class="dashboard-erro" hidden></p>
+
+    <div id="analytics-content" hidden>
+      <div class="dashboard-kpis dashboard-analytics-kpis">
+        <div class="card kpi-card">
+          <div class="valor" id="kpi-total-notas">0</div>
+          <div class="label">Notas no ano</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="valor kpi-ok" id="kpi-volume">R$ 0</div>
+          <div class="label" id="kpi-volume-label">Volume financeiro</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="valor kpi-alerta" id="kpi-retencoes">R$ 0</div>
+          <div class="label">Retenções no período</div>
+        </div>
+      </div>
+
+      <div class="dashboard-charts-grid">
+        <div class="dashboard-chart-card">
+          <h3>Notas por mês</h3>
+          <div class="dashboard-chart-wrap">
+            <canvas id="chart-notas-mes" aria-label="Quantidade de notas por mês"></canvas>
+          </div>
+        </div>
+        <div class="dashboard-chart-card">
+          <h3>Volume financeiro mensal</h3>
+          <div class="dashboard-chart-wrap">
+            <canvas id="chart-faturamento-mes" aria-label="Volume financeiro por mês"></canvas>
+          </div>
+        </div>
+        <div class="dashboard-chart-card">
+          <h3>Documentos por tipo</h3>
+          <div class="dashboard-chart-wrap dashboard-chart-wrap-donut">
+            <canvas id="chart-por-tipo" aria-label="Distribuição por tipo de documento"></canvas>
+          </div>
+        </div>
+        <div class="dashboard-chart-card">
+          <h3>Retenções por tributo</h3>
+          <div class="dashboard-chart-wrap">
+            <canvas id="chart-retencoes" aria-label="Valores de retenção por tributo"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="dashboard-kpis">
+    <div class="card kpi-card">
+      <div class="valor">{{ total_empresas }}</div>
+      <div class="label">Empresas cadastradas</div>
+    </div>
+    <div class="card kpi-card">
+      <div class="valor kpi-ok">{{ vinculados }}</div>
+      <div class="label">Com certificado</div>
+    </div>
+    <div class="card kpi-card">
+      <div class="valor kpi-erro">{{ sem_certificado }}</div>
+      <div class="label">Sem certificado</div>
+    </div>
+    <div class="card kpi-card">
+      <div class="valor">{{ total_documentos }}</div>
+      <div class="label">Documentos no sistema</div>
+    </div>
+    <div class="card kpi-card">
+      <div class="valor kpi-alerta">{{ nfe_nacional_aguardando }}</div>
+      <div class="label">NFe nacional aguardando</div>
+    </div>
+    <div class="card kpi-card">
+      <div class="valor kpi-erro">{{ certificados_vencidos }}</div>
+      <div class="label">Certificados vencidos</div>
+    </div>
+  </div>
+
+  <div class="dashboard-grid">
+    <div class="dashboard-col">
+      <section class="dashboard-panel dashboard-docs-tipo">
+        <h2>Documentos por tipo</h2>
+        {% if docs_por_tipo %}
+        <ul class="dashboard-lista">
+          {% for item in docs_por_tipo %}
+          <li>
+            <span class="dashboard-lista-label">{{ item.label }}</span>
+            <span class="dashboard-lista-valor">{{ item.total }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="dashboard-vazio">Nenhum documento capturado ainda.</p>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel dashboard-ranking">
+        <h2>Maiores faturamentos ({{ ano_atual }})</h2>
+        {% if ranking_faturamento %}
+        <ul class="dashboard-lista dashboard-ranking-lista">
+          {% for item in ranking_faturamento %}
+          <li>
+            <span class="dashboard-ranking-pos">{{ loop.index }}</span>
+            <span class="dashboard-ranking-nome" title="{{ item.razao_social }}">{{ item.razao_social }}</span>
+            <span class="dashboard-ranking-valores">
+              <span class="dashboard-lista-valor kpi-ok">{{ item.faturamento_fmt }}</span>
+              <span class="dashboard-ranking-notas">{{ item.notas_emitidas }} nota{{ 's' if item.notas_emitidas != 1 else '' }}</span>
+            </span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="dashboard-vazio">Nenhuma nota emitida neste ano.</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <section class="dashboard-panel dashboard-empresas-rotas">
+      <h2>Empresas e rotas</h2>
+      <div class="dashboard-empresas-body">
+        <div class="dashboard-empresas-kpis">
+          <div class="dashboard-empresas-kpi">
+            <span class="dashboard-empresas-kpi-valor kpi-ok">{{ nfe_nacional_liberadas }}</span>
+            <span class="dashboard-empresas-kpi-label">NFe nacional liberada</span>
+          </div>
+          <div class="dashboard-empresas-kpi">
+            <span class="dashboard-empresas-kpi-valor kpi-alerta">{{ nfe_nacional_aguardando }}</span>
+            <span class="dashboard-empresas-kpi-label">NFe aguardando (1h30)</span>
+          </div>
+          <div class="dashboard-empresas-kpi">
+            <span class="dashboard-empresas-kpi-valor {% if sem_certificado %}kpi-erro{% else %}kpi-ok{% endif %}">{{ sem_certificado }}</span>
+            <span class="dashboard-empresas-kpi-label">Sem certificado</span>
+          </div>
+        </div>
+
+        <div class="dashboard-empresas-cols">
+          <div class="dashboard-empresas-side">
+            {% if nomes_contadores %}
+            <div class="dashboard-contadores-balao">
+              <h3 class="dashboard-subtitulo">Contadores RS/SC</h3>
+              <div class="dashboard-contadores-chips">
+                {% for nome in nomes_contadores[:2] %}
+                <span class="dashboard-contador-chip" title="{{ nome }}">{{ nome }}</span>
+                {% endfor %}
+              </div>
+            </div>
+            {% endif %}
+
+            {% if rotas_captura %}
+            <div class="dashboard-empresas-bloco dashboard-empresas-rotas-resumo">
+              <h3 class="dashboard-subtitulo">Rotas de captura</h3>
+              <ul class="dashboard-lista dashboard-lista-compacta">
+                {% for rota in rotas_captura %}
+                <li>
+                  <span class="dashboard-lista-label">{{ rota.label }}</span>
+                  <span class="dashboard-lista-valor">{{ rota.total }}</span>
+                </li>
+                {% endfor %}
+              </ul>
+            </div>
+            {% endif %}
+
+            {% if certificados_resumo %}
+            <div class="dashboard-empresas-bloco dashboard-empresas-certificados">
+              <h3 class="dashboard-subtitulo">Certificados</h3>
+              <ul class="dashboard-lista dashboard-lista-compacta dashboard-empresas-cert-lista">
+                {% for item in certificados_resumo %}
+                <li>
+                  <span class="dashboard-lista-label">{{ item.label }}</span>
+                  <span class="dashboard-lista-valor {{ item.classe }}">{{ item.total }}</span>
+                </li>
+                {% endfor %}
+              </ul>
+            </div>
+            {% endif %}
+          </div>
+
+          {% if empresas_por_uf %}
+          <div class="dashboard-empresas-bloco dashboard-empresas-uf">
+            <h3 class="dashboard-subtitulo">Por UF</h3>
+            <ul class="dashboard-lista dashboard-lista-compacta dashboard-empresas-uf-lista">
+              {% for uf, qtd in empresas_por_uf %}
+              <li>
+                <span class="dashboard-lista-label">{{ uf }}</span>
+                <span class="dashboard-lista-valor">{{ qtd }}</span>
+              </li>
+              {% endfor %}
+            </ul>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="dashboard-panel">
+    <div class="dashboard-panel-header">
+      <h2>Últimas capturas</h2>
+      <a href="/captura" class="dashboard-link">Nova captura →</a>
+    </div>
+    {% if jobs_recentes %}
+    <div class="table-wrap">
+      <table class="dashboard-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Competência</th>
+            <th>Tipos</th>
+            <th>Status</th>
+            <th>Empresas</th>
+            <th>XMLs</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for job in jobs_recentes %}
+          <tr>
+            <td>{{ job.id }}</td>
+            <td>{{ job.competencia }}</td>
+            <td>{{ job.tipos or '—' }}</td>
+            <td>
+              <span class="badge badge-status-{{ job.status }}">{{ job.status_label }}</span>
+            </td>
+            <td>{{ job.empresas }}</td>
+            <td>{{ job.xml }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="dashboard-vazio">Nenhuma captura realizada ainda.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="/static/js/dashboard-analytics.js"></script>
+{% endblock %}

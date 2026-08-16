@@ -1,0 +1,1 @@
+"""Integração Panambi / Atende.Net."""

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Central Fiscal{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <div class="layout">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="/" class="logo" aria-label="Central Fiscal — Início">
+          <span class="logo-text">Central Fiscal</span>
+        </a>
+        <nav class="topnav" aria-label="Navegação principal">
+          <a href="/" class="topnav-tab {% if request.url.path == '/' %}active{% endif %}">Início</a>
+          <a href="/empresas" class="topnav-tab {% if '/empresas' in request.url.path %}active{% endif %}">Empresas</a>
+          <a href="/certificados" class="topnav-tab {% if '/certificados' in request.url.path %}active{% endif %}">Certificados</a>
+          <a href="/captura" class="topnav-tab {% if '/captura' in request.url.path %}active{% endif %}">Notas Fiscais</a>
+          <a href="/relatorios" class="topnav-tab {% if '/relatorios' in request.url.path %}active{% endif %}">Relatórios</a>
+        </nav>
+        <div class="topbar-end" aria-hidden="true"></div>
+      </div>
+    </header>
+    <main class="main{% block main_class %}{% endblock %}">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

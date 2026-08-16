@@ -1,0 +1,769 @@
+{% extends "base.html" %}
+{% block title %}Notas Fiscais — Central Fiscal{% endblock %}
+{% block content %}
+<div class="app-page captura-page">
+  <header class="dashboard-hero app-hero-left">
+    <h1>Notas Fiscais</h1>
+    <p class="subtitle">
+      {% if total_elegiveis == 1 %}
+      1 empresa elegível para captura
+      {% else %}
+      {{ total_elegiveis }} empresas elegíveis para captura
+      {% endif %}
+      {% if empresas_com_certificado or empresas_via_contador %}
+      — {{ empresas_com_certificado }} com certificado, {{ empresas_via_contador }} via contador
+      {% endif %}
+    </p>
+  </header>
+
+  <section class="dashboard-panel diagnostico-panel" id="painel-diagnostico" hidden>
+    <details class="diagnostico-details" id="diagnostico-details">
+      <summary class="diagnostico-bar">
+        <span class="diagnostico-led" id="diagnostico-led" aria-hidden="true"></span>
+        <span class="diagnostico-bar-main">
+          <span class="diagnostico-bar-titulo">Diagnóstico do sistema</span>
+          <span class="diagnostico-resumo-curto" id="diagnostico-resumo-curto">Verificando ambiente…</span>
+        </span>
+        <span class="diagnostico-chips" id="diagnostico-chips"></span>
+        <span class="diagnostico-chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="diagnostico-expandido">
+        <div class="diagnostico-toolbar">
+          <p class="dashboard-analytics-desc" id="diagnostico-resumo"></p>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-atualizar-diagnostico">Atualizar</button>
+        </div>
+        <ul class="diagnostico-lista" id="diagnostico-lista"></ul>
+      </div>
+    </details>
+  </section>
+
+<div class="dashboard-panel captura-config">
+  <h2>Nova captura</h2>
+  <form id="form-captura" class="captura-form">
+    <div class="captura-grid">
+      <div class="captura-competencia-panel">
+        <span class="captura-competencia-label">Competência</span>
+        <span class="captura-competencia-hint">Mês e ano da consulta</span>
+        <input
+          type="text"
+          name="competencia"
+          id="competencia"
+          value="{{ competencia_padrao }}"
+          placeholder="MM/AAAA"
+          pattern="\d{2}/\d{4}"
+          inputmode="numeric"
+          maxlength="7"
+          autocomplete="off"
+          required
+          class="captura-competencia-input"
+          aria-label="Competência no formato mês e ano"
+        >
+      </div>
+      <div class="tipos-doc-panel" role="group" aria-labelledby="tipos-doc-titulo">
+        <div class="tipos-doc-header">
+          <span class="tipos-doc-titulo" id="tipos-doc-titulo">Tipos de documento</span>
+          <label class="tipos-doc-todos" title="Marcar ou desmarcar todos os tipos">
+            <input type="checkbox" id="check-todos-tipos" aria-label="Selecionar todos os tipos">
+            <span>Selecionar todos</span>
+          </label>
+        </div>
+        <div class="tipos-doc-grid">
+          <label class="tipo-doc-card">
+            <input type="checkbox" name="tipos_nfse" value="1" class="tipo-doc-check" checked>
+            <span class="tipo-doc-conteudo">
+              <span class="tipo-doc-nome">NFSe Nacional</span>
+              <span class="tipo-doc-desc">Portal ADN — distribuição nacional</span>
+            </span>
+          </label>
+          <label class="tipo-doc-card">
+            <input type="checkbox" name="tipos_nfse_panambi" value="1" class="tipo-doc-check">
+            <span class="tipo-doc-conteudo">
+              <span class="tipo-doc-nome">NFs - Panambi</span>
+              <span class="tipo-doc-desc">Prefeitura Panambi/RS (Atende.Net)</span>
+            </span>
+          </label>
+          <label class="tipo-doc-card" title="Nacional exige certificado da empresa; RS/SC usam certificado do contador. Falhas em uma rota não interrompem as demais.">
+            <input type="checkbox" name="tipos_nfe" value="1" class="tipo-doc-check">
+            <span class="tipo-doc-conteudo">
+              <span class="tipo-doc-nome">NFe / NFC-e</span>
+              <span class="tipo-doc-desc">Nacional + RS/SC via contador</span>
+            </span>
+          </label>
+          <label class="tipo-doc-card">
+            <input type="checkbox" name="tipos_cte" value="1" class="tipo-doc-check">
+            <span class="tipo-doc-conteudo">
+              <span class="tipo-doc-nome">CTe Nacional</span>
+              <span class="tipo-doc-desc">Conhecimento de transporte eletrônico</span>
+            </span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="section empresa-select" style="margin-top:1.25rem;padding:0">
+      <div class="toolbar" style="margin-bottom:.75rem">
+        <h2 style="margin:0;font-size:1rem">Empresas para consultar</h2>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-selecionar-todas">Selecionar todas</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-limpar-selecao">Limpar</button>
+        </div>
+      </div>
+      {% if empresas_elegiveis %}
+      <div class="table-wrap empresa-checklist">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:2.5rem"><input type="checkbox" id="check-todas" checked aria-label="Selecionar todas"></th>
+              <th>Empresa</th>
+              <th>CNPJ</th>
+              <th>UF</th>
+              <th>Situação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for emp in empresas_elegiveis %}
+            <tr>
+              <td>
+                <input type="checkbox" name="empresa_ids" value="{{ emp.id }}" class="empresa-check" checked>
+              </td>
+              <td>{{ emp.razao_social }}</td>
+              <td>{{ emp.cnpj }}</td>
+              <td>{{ emp.uf or '—' }}</td>
+              <td>
+                <span class="badge {% if emp.nfe_bloqueada %}badge-status-erro{% elif emp.motivo == 'certificado' %}badge-status-concluida{% else %}badge-status-via_contador{% endif %}" {% if emp.nfe_bloqueada %}title="NFe Nacional bloqueada: {{ emp.nfe_status }}"{% endif %}>
+                  {{ emp.badge }}
+                </span>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="subtitle">Nenhuma empresa elegível. Cadastre empresas com certificado ou de RS/SC/Panambi.</p>
+      {% endif %}
+    </div>
+
+    <div class="toolbar" style="margin-top:1rem">
+      <button type="submit" class="btn btn-primary" id="btn-iniciar" {% if not empresas_elegiveis %}disabled{% endif %}>Iniciar captura</button>
+      <button type="button" class="btn btn-secondary" id="btn-pausar" hidden>Pausar</button>
+      <button type="button" class="btn btn-secondary" id="btn-retomar" hidden>Retomar</button>
+      <button type="button" class="btn btn-danger" id="btn-cancelar" hidden>Cancelar</button>
+    </div>
+  </form>
+</div>
+
+<div id="alerta-captura" class="alert alert-erro" hidden></div>
+<div id="aviso-captura" class="alert alert-info" hidden></div>
+
+<div class="dashboard-panel" id="painel-progresso" {% if not job_ativo %}hidden{% endif %}>
+  <h2>Progresso</h2>
+  <div class="cards captura-stats">
+    <div class="card">
+      <div class="valor" id="stat-empresas">0/0</div>
+      <div class="label">Empresas</div>
+    </div>
+    <div class="card">
+      <div class="valor" id="stat-notas" style="color:var(--ok)">0</div>
+      <div class="label" title="Notas na competência selecionada">Notas (comp.)</div>
+    </div>
+    <div class="card">
+      <div class="valor" id="stat-xml">0</div>
+      <div class="label" title="XMLs gravados nesta captura">XMLs salvos</div>
+    </div>
+    <div class="card">
+      <div class="valor" id="stat-erros" style="color:var(--erro)">0</div>
+      <div class="label">Erros</div>
+    </div>
+    <div class="card">
+      <div class="valor" id="stat-sem-cert" style="color:var(--alerta)">0</div>
+      <div class="label">Sem certificado</div>
+    </div>
+    <div class="card">
+      <div class="valor" id="stat-via-contador" style="color:var(--primary)">0</div>
+      <div class="label">Via contador (RS/SC)</div>
+    </div>
+  </div>
+  <div class="progress-bar-wrap">
+    <div class="progress-bar" id="barra-progresso" style="width:0%"></div>
+  </div>
+  <p class="subtitle" id="status-geral">Aguardando…</p>
+
+  <div class="table-wrap" style="margin-top:1rem">
+    <table>
+      <thead>
+        <tr>
+          <th>Empresa</th>
+          <th>Status</th>
+          <th title="Notas na competência selecionada">Notas (comp.)</th>
+          <th title="XMLs gravados nesta captura">XMLs</th>
+          <th>Mensagem</th>
+        </tr>
+      </thead>
+      <tbody id="tabela-empresas"></tbody>
+    </table>
+  </div>
+</div>
+</div>
+
+<style>
+  .captura-grid {
+    display: grid;
+    grid-template-columns: 11.5rem minmax(0, 1fr);
+    gap: 1.25rem;
+    align-items: stretch;
+  }
+  @media (max-width: 720px) {
+    .captura-grid { grid-template-columns: 1fr; }
+  }
+  .captura-competencia-panel {
+    display: flex;
+    flex-direction: column;
+    gap: .35rem;
+    padding: .85rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: linear-gradient(180deg, #f8fafc 0%, var(--surface) 100%);
+    box-shadow: var(--shadow);
+    min-width: 0;
+  }
+  .captura-competencia-label {
+    font-size: .8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--text-muted);
+  }
+  .captura-competencia-hint {
+    font-size: .72rem;
+    color: var(--text-muted);
+    line-height: 1.35;
+    margin-bottom: .25rem;
+  }
+  .captura-competencia-input {
+    width: 100%;
+    min-width: 0;
+    margin-top: auto;
+    padding: .7rem .5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    font-size: 1.15rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .12em;
+    text-align: center;
+    color: var(--text);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .captura-competencia-input::placeholder {
+    font-weight: 500;
+    letter-spacing: .06em;
+    color: #94a3b8;
+  }
+  .captura-competencia-input:hover {
+    border-color: #cbd5e1;
+  }
+  .captura-competencia-input:focus {
+    outline: none;
+    border-color: #93c5fd;
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, .12);
+  }
+  .captura-competencia-input:invalid:not(:placeholder-shown) {
+    border-color: #fca5a5;
+  }
+  .tipos-doc-panel {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: linear-gradient(180deg, #f8fafc 0%, var(--surface) 100%);
+    padding: .85rem 1rem 1rem;
+    box-shadow: var(--shadow);
+    min-width: 0;
+  }
+  .tipos-doc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    flex-wrap: wrap;
+    margin-bottom: .75rem;
+    padding-bottom: .65rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .tipos-doc-titulo {
+    font-size: .8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--text-muted);
+  }
+  .tipos-doc-todos {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    font-size: .85rem;
+    font-weight: 500;
+    color: var(--primary);
+    cursor: pointer;
+    user-select: none;
+    margin: 0;
+    flex-direction: row;
+  }
+  .tipos-doc-todos input {
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+  .tipos-doc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+    gap: .6rem;
+  }
+  .tipo-doc-card {
+    display: flex;
+    align-items: flex-start;
+    gap: .65rem;
+    padding: .7rem .85rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    cursor: pointer;
+    transition: border-color .15s, box-shadow .15s, background .15s;
+    margin: 0;
+    flex-direction: row;
+  }
+  .tipo-doc-card:hover {
+    border-color: #93c5fd;
+    box-shadow: 0 2px 8px rgba(29, 78, 216, .08);
+  }
+  .tipo-doc-card:has(.tipo-doc-check:checked) {
+    border-color: #93c5fd;
+    background: #eff6ff;
+    box-shadow: 0 0 0 1px rgba(29, 78, 216, .12);
+  }
+  .tipo-doc-check {
+    flex-shrink: 0;
+    width: 1.05rem;
+    height: 1.05rem;
+    margin-top: .15rem;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+  .tipo-doc-conteudo {
+    display: flex;
+    flex-direction: column;
+    gap: .15rem;
+    min-width: 0;
+  }
+  .tipo-doc-nome {
+    font-size: .9rem;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.3;
+  }
+  .tipo-doc-desc {
+    font-size: .75rem;
+    color: var(--text-muted);
+    line-height: 1.35;
+  }
+  .empresa-checklist { max-height: 320px; overflow: auto; }
+  .empresa-checklist td { vertical-align: middle; }
+  .btn-sm { padding: .35rem .65rem; font-size: .8rem; }
+  .progress-bar-wrap {
+    height: 10px;
+    background: var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 1rem;
+  }
+  .progress-bar {
+    height: 100%;
+    background: var(--primary);
+    transition: width .3s ease;
+  }
+  .badge-status-pendente { background: #e2e8f0; color: #475569; }
+  .badge-status-em_andamento { background: #dbeafe; color: #1d4ed8; }
+  .badge-status-concluida { background: #dcfce7; color: #166534; }
+  .badge-status-erro { background: #fee2e2; color: #991b1b; }
+  .badge-status-sem_certificado { background: #fef3c7; color: #92400e; }
+  .badge-status-via_contador { background: #dbeafe; color: #1e40af; }
+  #painel-progresso th:nth-child(2),
+  #painel-progresso td:nth-child(2) {
+    min-width: 10.5rem;
+    white-space: nowrap;
+  }
+  #painel-progresso .badge {
+    white-space: nowrap;
+    line-height: 1.25;
+    vertical-align: middle;
+  }
+</style>
+
+<script>
+  const form = document.getElementById('form-captura');
+  const painel = document.getElementById('painel-progresso');
+  const painelDiagnostico = document.getElementById('painel-diagnostico');
+  const diagnosticoDetails = document.getElementById('diagnostico-details');
+  const diagnosticoResumoCurto = document.getElementById('diagnostico-resumo-curto');
+  const diagnosticoChips = document.getElementById('diagnostico-chips');
+  const diagnosticoLed = document.getElementById('diagnostico-led');
+  const diagnosticoResumo = document.getElementById('diagnostico-resumo');
+  const diagnosticoLista = document.getElementById('diagnostico-lista');
+  const btnAtualizarDiagnostico = document.getElementById('btn-atualizar-diagnostico');
+  const alerta = document.getElementById('alerta-captura');
+  const aviso = document.getElementById('aviso-captura');
+  const btnIniciar = document.getElementById('btn-iniciar');
+  const btnPausar = document.getElementById('btn-pausar');
+  const btnRetomar = document.getElementById('btn-retomar');
+  const btnCancelar = document.getElementById('btn-cancelar');
+  const checkTodas = document.getElementById('check-todas');
+  const checkTodosTipos = document.getElementById('check-todos-tipos');
+  const btnSelecionarTodas = document.getElementById('btn-selecionar-todas');
+  const btnLimparSelecao = document.getElementById('btn-limpar-selecao');
+  let eventSource = null;
+  let pollTimer = null;
+  const temElegiveis = {{ 'true' if empresas_elegiveis else 'false' }};
+  let diagnosticoPronto = true;
+
+  function pararPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function iniciarPolling() {
+    if (pollTimer) return;
+    pollTimer = setInterval(async () => {
+      try {
+        const status = await fetch('/captura/status').then(r => r.json());
+        renderStatus(status);
+        if (!status.job || !['executando', 'pausado'].includes(status.job.status)) {
+          pararPolling();
+        }
+      } catch (e) { /* ignore */ }
+    }, 2000);
+  }
+
+  function empresaChecks() {
+    return Array.from(document.querySelectorAll('.empresa-check'));
+  }
+
+  function tipoDocChecks() {
+    return Array.from(document.querySelectorAll('.tipo-doc-check'));
+  }
+
+  function atualizarCheckTodosTipos() {
+    if (!checkTodosTipos) return;
+    const checks = tipoDocChecks();
+    const marcados = checks.filter(c => c.checked).length;
+    checkTodosTipos.checked = checks.length > 0 && marcados === checks.length;
+    checkTodosTipos.indeterminate = marcados > 0 && marcados < checks.length;
+  }
+
+  if (checkTodosTipos) {
+    checkTodosTipos.addEventListener('change', () => {
+      tipoDocChecks().forEach(c => { c.checked = checkTodosTipos.checked; });
+      atualizarCheckTodosTipos();
+    });
+  }
+  tipoDocChecks().forEach(c => c.addEventListener('change', atualizarCheckTodosTipos));
+  atualizarCheckTodosTipos();
+
+  function atualizarCheckTodas() {
+    if (!checkTodas) return;
+    const checks = empresaChecks();
+    const marcados = checks.filter(c => c.checked).length;
+    checkTodas.checked = checks.length > 0 && marcados === checks.length;
+    checkTodas.indeterminate = marcados > 0 && marcados < checks.length;
+    atualizarBotaoIniciar();
+  }
+
+  if (checkTodas) {
+    checkTodas.addEventListener('change', () => {
+      empresaChecks().forEach(c => { c.checked = checkTodas.checked; });
+      atualizarCheckTodas();
+    });
+  }
+  empresaChecks().forEach(c => c.addEventListener('change', atualizarCheckTodas));
+  btnSelecionarTodas?.addEventListener('click', () => {
+    empresaChecks().forEach(c => { c.checked = true; });
+    atualizarCheckTodas();
+  });
+  btnLimparSelecao?.addEventListener('click', () => {
+    empresaChecks().forEach(c => { c.checked = false; });
+    atualizarCheckTodas();
+  });
+  atualizarCheckTodas();
+
+  const labelsStatus = {
+    pendente: 'Pendente',
+    em_andamento: 'Em andamento',
+    concluida: 'Concluída',
+    erro: 'Erro',
+    sem_certificado: 'Sem certificado',
+    via_contador: 'Via contador (RS/SC)',
+    pulada: 'Pulada',
+  };
+
+  function mostrarAlerta(msg) {
+    alerta.textContent = msg;
+    alerta.hidden = false;
+    if (aviso) aviso.hidden = true;
+  }
+
+  function mostrarAviso(msg) {
+    if (!aviso) return;
+    aviso.textContent = msg;
+    aviso.hidden = false;
+  }
+
+  function limparAlerta() {
+    alerta.hidden = true;
+    if (aviso) aviso.hidden = true;
+  }
+
+  const iconesDiagnostico = { ok: '✓', aviso: '!', erro: '✕' };
+
+  function montarChips(contagens) {
+    if (!contagens) return '';
+    const partes = [];
+    if (contagens.ok) partes.push(`<span class="diagnostico-chip diagnostico-chip-ok">${contagens.ok} ok</span>`);
+    if (contagens.aviso) partes.push(`<span class="diagnostico-chip diagnostico-chip-aviso">${contagens.aviso} aviso${contagens.aviso > 1 ? 's' : ''}</span>`);
+    if (contagens.erro) partes.push(`<span class="diagnostico-chip diagnostico-chip-erro">${contagens.erro} erro${contagens.erro > 1 ? 's' : ''}</span>`);
+    return partes.join('');
+  }
+
+  function renderDiagnostico(data) {
+    if (!painelDiagnostico || !data) return;
+    painelDiagnostico.hidden = false;
+    painelDiagnostico.classList.toggle('diagnostico-pronto', data.pronto);
+    painelDiagnostico.classList.toggle('diagnostico-bloqueado', !data.pronto);
+    if (diagnosticoLed) {
+      diagnosticoLed.className = 'diagnostico-led';
+      if (!data.pronto) diagnosticoLed.classList.add('diagnostico-led-erro');
+      else if (data.contagens?.aviso) diagnosticoLed.classList.add('diagnostico-led-aviso');
+      else diagnosticoLed.classList.add('diagnostico-led-ok');
+    }
+    if (diagnosticoResumoCurto) diagnosticoResumoCurto.textContent = data.resumo || '';
+    if (diagnosticoChips) diagnosticoChips.innerHTML = montarChips(data.contagens);
+    if (diagnosticoResumo) diagnosticoResumo.textContent = data.resumo || '';
+    if (diagnosticoLista) {
+      diagnosticoLista.innerHTML = (data.itens || []).map(item => `
+        <li class="diagnostico-item diagnostico-${item.nivel}">
+          <span class="diagnostico-icone" aria-hidden="true">${iconesDiagnostico[item.nivel] || '•'}</span>
+          <div class="diagnostico-corpo">
+            <strong>${item.titulo}</strong>
+            <p>${item.descricao}${item.acao ? ` — ${item.acao}` : ''}</p>
+            ${item.link ? `<a href="${item.link}" class="diagnostico-link">Abrir</a>` : ''}
+          </div>
+        </li>
+      `).join('');
+    }
+    if (diagnosticoDetails) {
+      diagnosticoDetails.open = !data.pronto;
+    }
+    diagnosticoPronto = !!data.pronto;
+    atualizarBotaoIniciar();
+  }
+
+  function atualizarBotaoIniciar() {
+    if (!btnIniciar || !temElegiveis) return;
+    const marcados = empresaChecks().filter(c => c.checked).length;
+    const bloqueado = !diagnosticoPronto || marcados === 0;
+    btnIniciar.disabled = bloqueado;
+    if (!diagnosticoPronto) {
+      btnIniciar.title = 'Corrija os problemas no diagnóstico antes de iniciar';
+    } else if (marcados === 0) {
+      btnIniciar.title = 'Selecione ao menos uma empresa';
+    } else {
+      btnIniciar.removeAttribute('title');
+    }
+  }
+
+  async function carregarDiagnostico(atualizarCertificados = false) {
+    const btn = btnAtualizarDiagnostico;
+    const labelOriginal = btn?.textContent || 'Atualizar';
+    try {
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Atualizando…';
+      }
+      const resp = await fetch(
+        atualizarCertificados ? '/api/sistema/diagnostico/atualizar' : '/api/sistema/diagnostico',
+        atualizarCertificados ? { method: 'POST' } : undefined,
+      );
+      const data = await resp.json();
+      renderDiagnostico(data);
+    } catch (e) {
+      if (diagnosticoResumoCurto) {
+        diagnosticoResumoCurto.textContent = 'Não foi possível carregar o diagnóstico.';
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = labelOriginal;
+      }
+    }
+  }
+
+  btnAtualizarDiagnostico?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    carregarDiagnostico(true);
+  });
+  carregarDiagnostico();
+
+  function atualizarBotoes(status) {
+    const executando = status === 'executando';
+    const pausado = status === 'pausado';
+    const ativo = executando || pausado;
+    btnIniciar.hidden = ativo;
+    btnPausar.hidden = !executando;
+    btnRetomar.hidden = !pausado;
+    btnCancelar.hidden = !ativo;
+    form.querySelectorAll('input').forEach(i => { i.disabled = ativo; });
+  }
+
+  function renderStatus(data) {
+    if (!data || !data.job) return;
+    const job = data.job;
+    painel.hidden = false;
+    atualizarBotoes(job.status);
+
+    const itens = data.itens || [];
+    const total = job.total_empresas || 0;
+    const processados = itens.filter(
+      i => i.status !== 'pendente' && i.status !== 'em_andamento'
+    ).length;
+    const erros = itens.filter(i => i.status === 'erro').length;
+    const semCert = itens.filter(i => i.status === 'sem_certificado').length;
+    const viaContador = itens.filter(i => i.status === 'via_contador').length;
+    const feitasExibicao = Math.max(job.empresas_concluidas || 0, processados);
+    const pendentes = itens.filter(
+      i => i.status === 'pendente' || i.status === 'em_andamento'
+    ).length;
+    const emAndamento = itens.find(i => i.status === 'em_andamento');
+    const itemErro = itens.find(i => i.status === 'erro');
+    let pct = total ? Math.round((feitasExibicao / total) * 100) : 0;
+    if (job.status === 'concluido' && pendentes === 0) pct = 100;
+
+    document.getElementById('stat-empresas').textContent = `${feitasExibicao}/${total}`;
+    const totalNotasItens = itens.reduce((s, i) => s + (i.notas_baixadas || 0), 0);
+    const totalXmlItens = itens.reduce((s, i) => s + (i.xml_baixados || 0), 0);
+    document.getElementById('stat-notas').textContent = job.total_notas ?? totalNotasItens;
+    document.getElementById('stat-xml').textContent = job.total_xml ?? totalXmlItens;
+    document.getElementById('stat-erros').textContent = job.total_erros ?? erros;
+    document.getElementById('stat-sem-cert').textContent = job.total_sem_certificado ?? semCert;
+    document.getElementById('stat-via-contador').textContent = job.total_via_contador ?? viaContador;
+    document.getElementById('barra-progresso').style.width = pct + '%';
+
+    let statusGeral = job.mensagem || `Competência ${job.competencia} — ${labelsStatus[job.status] || job.status}`;
+    if (job.status === 'executando' && emAndamento) {
+      const rotulo = emAndamento.mensagem || 'Consultando';
+      const detalhe = emAndamento.progresso_detalhe;
+      statusGeral = detalhe && detalhe !== rotulo ? `${rotulo} — ${detalhe}` : (detalhe || rotulo);
+    } else if (itemErro?.mensagem && (job.status === 'concluido' || job.status === 'erro')) {
+      statusGeral = itemErro.mensagem;
+    } else if (emAndamento?.mensagem) {
+      statusGeral = emAndamento.progresso_detalhe || emAndamento.mensagem;
+    }
+    document.getElementById('status-geral').textContent = statusGeral;
+
+    const tbody = document.getElementById('tabela-empresas');
+    tbody.innerHTML = (data.itens || []).map(item => `
+      <tr>
+        <td>${item.razao_social}</td>
+        <td><span class="badge badge-status-${item.status}">${labelsStatus[item.status] || item.status}</span></td>
+        <td>${item.notas_baixadas || 0}</td>
+        <td>${item.xml_baixados || 0}</td>
+        <td style="color:var(--text-muted);font-size:.875rem">${item.mensagem || '—'}</td>
+      </tr>
+    `).join('');
+
+    const capturaAtiva = ['executando', 'pausado'].includes(job.status);
+    if (!capturaAtiva) {
+      conectarSSE(false);
+      pararPolling();
+      atualizarBotoes('');
+      form.querySelectorAll('input').forEach(i => { i.disabled = false; });
+    }
+  }
+
+  function conectarSSE(ativo) {
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+    if (!ativo) {
+      pararPolling();
+      return;
+    }
+    iniciarPolling();
+    eventSource = new EventSource('/captura/eventos');
+    eventSource.onmessage = (ev) => {
+      try {
+        renderStatus(JSON.parse(ev.data));
+      } catch (e) { /* ignore */ }
+    };
+    eventSource.onerror = () => {
+      setTimeout(() => conectarSSE(true), 3000);
+    };
+  }
+
+  async function postAcao(url) {
+    limparAlerta();
+    const resp = await fetch(url, { method: 'POST' });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      mostrarAlerta(data.detail || 'Não foi possível executar a ação.');
+      return;
+    }
+    conectarSSE(true);
+    const status = await fetch('/captura/status').then(r => r.json());
+    renderStatus(status);
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    limparAlerta();
+    if (!empresaChecks().some(c => c.checked)) {
+      mostrarAlerta('Selecione ao menos uma empresa para consultar.');
+      return;
+    }
+    const tiposMarcados = form.querySelectorAll(
+      'input[name^="tipos_"]:checked'
+    );
+    if (!tiposMarcados.length) {
+      mostrarAlerta('Selecione ao menos um tipo de documento.');
+      return;
+    }
+    const fd = new FormData(form);
+    const resp = await fetch('/captura/iniciar', { method: 'POST', body: fd });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      mostrarAlerta(data.detail || 'Não foi possível iniciar a captura.');
+      return;
+    }
+    if (data.avisos && data.avisos.length) {
+      mostrarAviso(data.avisos.join(' '));
+    }
+    conectarSSE(true);
+    const status = await fetch('/captura/status').then(r => r.json());
+    renderStatus(status);
+  });
+
+  btnPausar.addEventListener('click', () => postAcao('/captura/pausar'));
+  btnRetomar.addEventListener('click', () => postAcao('/captura/retomar'));
+  btnCancelar.addEventListener('click', () => {
+    if (confirm('Cancelar a captura em andamento?')) postAcao('/captura/cancelar');
+  });
+
+  {% if job_ativo %}
+  iniciarPolling();
+  conectarSSE(true);
+  renderStatus({{ status_inicial | tojson }});
+  {% endif %}
+</script>
+{% endblock %}

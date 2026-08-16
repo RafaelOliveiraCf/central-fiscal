@@ -1,0 +1,250 @@
+{% extends "base.html" %}
+{% block title %}Certificados — Central Fiscal{% endblock %}
+{% block content %}
+<div class="app-page">
+  <header class="dashboard-hero">
+    <h1>Certificados digitais</h1>
+    <p class="subtitle">Certificados instalados no Windows — vínculo automático por CNPJ</p>
+  </header>
+
+  {% if msg %}
+  <div class="alert alert-sucesso">{{ msg }}</div>
+  {% endif %}
+  {% if erro %}
+  <div class="alert alert-erro">{{ erro }}</div>
+  {% endif %}
+
+  <div class="dashboard-kpis">
+    <div class="card kpi-card">
+      <div class="valor kpi-ok">{{ stats.vinculados }}</div>
+      <div class="label">Empresas vinculadas</div>
+    </div>
+    <div class="card kpi-card">
+      <div class="valor kpi-erro">{{ stats.nao_encontrados }}</div>
+      <div class="label">Sem certificado</div>
+    </div>
+    <div class="card kpi-card">
+      <div class="valor kpi-alerta">{{ stats.vencidos }}</div>
+      <div class="label">Certificados vencidos</div>
+    </div>
+    <div class="card kpi-card">
+      <div class="valor">{{ contadores|length }}/2</div>
+      <div class="label">Contadores (RS/SC)</div>
+    </div>
+  </div>
+
+  <section class="dashboard-panel">
+    <div class="page-toolbar">
+      <form method="post" action="/certificados/atualizar">
+        <button type="submit" class="btn btn-primary">Atualizar certificados</button>
+      </form>
+      {% if mostrar_todos %}
+      <a href="/certificados" class="btn btn-secondary">Mostrar só vinculados</a>
+      {% else %}
+      <a href="/certificados?todos=1" class="btn btn-secondary">Mostrar todos ({{ total_windows }})</a>
+      {% endif %}
+    </div>
+
+    {% if not contadores %}
+    <div class="alert alert-info page-alert-inline">
+      <strong>Contador (RS/SC/Panambi):</strong> marque manualmente até 2 certificados do escritório.
+      Os demais e-CNPJ são tratados como certificados de <strong>empresa</strong>.
+      Use o botão "Marcar contador" na tabela abaixo.
+    </div>
+    {% else %}
+    <div class="alert alert-info page-alert-inline">
+      <strong>Contador ativo.</strong>
+      Use o botão <strong>Panambi</strong> na linha do certificado para configurar o login do Atende.Net (NFSe Panambi).
+      {% if panambi_ok %}
+      <span class="badge status-ok page-badge-inline">Panambi configurado</span>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="dashboard-panel">
+    <h2>{% if mostrar_todos %}Todos os certificados{% else %}Certificados vinculados{% endif %}</h2>
+    {% if certificados %}
+    <div class="table-wrap table-wrap-inset">
+      <table class="dashboard-table">
+        <thead>
+          <tr>
+            <th>Empresa / Titular</th>
+            <th>CNPJ/CPF</th>
+            <th>Tipo</th>
+            <th>Papel</th>
+            <th>Validade</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for cert in certificados %}
+          <tr>
+            <td class="cell-ellipsis" title="{{ cert.nome }}">
+              {{ cert.nome[:55] }}{% if cert.nome|length > 55 %}...{% endif %}
+            </td>
+            <td>{{ cert.documento }}</td>
+            <td>{{ cert.tipo }}</td>
+            <td>{{ cert.papel }}</td>
+            <td>{% if cert.valido_ate %}{{ cert.valido_ate.strftime('%d/%m/%Y') }}{% else %}—{% endif %}</td>
+            <td>
+              {% if cert.vencido %}
+              <span class="badge status-erro">Vencido</span>
+              {% else %}
+              <span class="badge status-ok">Válido</span>
+              {% endif %}
+            </td>
+            <td class="cell-acoes">
+              {% if cert.e_contador %}
+              <form method="post" action="/certificados/{{ cert.thumbprint }}/desmarcar-contador" class="form-inline">
+                <button type="submit" class="btn btn-secondary btn-sm">Desmarcar</button>
+              </form>
+              <button type="button" class="btn btn-secondary btn-sm btn-panambi-open">Panambi</button>
+              {% else %}
+              <form method="post" action="/certificados/{{ cert.thumbprint }}/marcar-contador" class="form-inline">
+                <button type="submit" class="btn btn-secondary btn-sm">Marcar contador</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="page-empty">
+      <p>Nenhum certificado vinculado a empresas cadastradas.</p>
+      <p><a href="/certificados?todos=1">Ver todos os certificados do Windows</a> para marcar os do contador.</p>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="dashboard-panel">
+    <h2>Vínculo por empresa</h2>
+    <div class="table-wrap table-wrap-inset">
+      <table class="dashboard-table">
+        <thead>
+          <tr>
+            <th>Empresa</th>
+            <th>CNPJ</th>
+            <th>Status do certificado</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for empresa in empresas %}
+          <tr>
+            <td>{{ empresa.razao_social }}</td>
+            <td>{{ empresa.cnpj_formatado }}</td>
+            <td><span class="badge {{ empresa.status_certificado_classe }}">{{ empresa.status_certificado_label }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+{% if contadores %}
+<div class="modal-overlay" id="panambi-modal" hidden aria-hidden="true">
+  <div class="modal" role="dialog" aria-labelledby="panambi-modal-title" aria-modal="true">
+    <button type="button" class="modal-close" id="panambi-modal-close" aria-label="Fechar">&times;</button>
+    <h2 id="panambi-modal-title">NFSe Panambi (Atende.Net)</h2>
+    <p class="subtitle modal-subtitle">
+      Login do portal municipal para empresas de Panambi/RS.
+      O certificado do contador cobre RS/SC; o Panambi usa usuário e senha do Atende.Net.
+    </p>
+    {% if panambi_ok %}
+    <div class="alert alert-sucesso page-alert-inline">
+      Credenciais configuradas
+      {% if panambi and panambi.atualizado_em %}
+      — {{ panambi.atualizado_em.strftime('%d/%m/%Y %H:%M') }}
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="alert alert-info page-alert-inline">
+      Informe usuário e senha do portal Atende.Net.
+    </div>
+    {% endif %}
+    <form method="post" action="/certificados/panambi" class="panambi-form">
+      <div class="form-row">
+        <div class="form-group">
+          <label for="panambi_username">Usuário Atende.Net</label>
+          <input type="text" id="panambi_username" name="panambi_username"
+                 value="{{ panambi.username if panambi else '' }}"
+                 placeholder="Login do portal" autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label for="panambi_password">Senha</label>
+          <input type="password" id="panambi_password" name="panambi_password"
+                 placeholder="{% if panambi_ok %}Deixe em branco para manter{% else %}Senha do portal{% endif %}"
+                 autocomplete="current-password">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="panambi_cadastro">Cadastro municipal padrão <span class="hint">(fallback se a empresa não tiver cadastro próprio)</span></label>
+          <input type="text" id="panambi_cadastro" name="panambi_cadastro"
+                 value="{{ panambi.cadastro if panambi else '' }}"
+                 placeholder="Código na prefeitura">
+        </div>
+        <div class="form-group">
+          <label for="panambi_serie">Série NFSe</label>
+          <input type="text" id="panambi_serie" name="panambi_serie"
+                 value="{{ panambi.serie if panambi and panambi.serie else '1' }}">
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="panambi-modal-cancel">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Salvar credenciais</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if contadores %}
+<script>
+(function () {
+  const modal = document.getElementById('panambi-modal');
+  if (!modal) return;
+
+  const abrir = () => {
+    modal.hidden = false;
+    modal.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('modal-open');
+    const campo = document.getElementById('panambi_username');
+    if (campo) campo.focus();
+  };
+
+  const fechar = () => {
+    modal.hidden = true;
+    modal.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('modal-open');
+    if (location.hash === '#panambi') {
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  };
+
+  document.querySelectorAll('.btn-panambi-open').forEach((btn) => {
+    btn.addEventListener('click', abrir);
+  });
+
+  document.getElementById('panambi-modal-close')?.addEventListener('click', fechar);
+  document.getElementById('panambi-modal-cancel')?.addEventListener('click', fechar);
+
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) fechar();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modal.hidden) fechar();
+  });
+
+  if (location.hash === '#panambi') abrir();
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,29 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+data/
+Documentos Fiscais/
+*.db
+*.log
+.DS_Store
+Thumbs.db
+
+# IDE / ferramentas locais
+.cursor/
+.vscode/
+.idea/
+
+# Certificados e saídas de teste
+*.pfx
+*.p12
+scripts/teste_*.json
+
+# Builds locais
+dist/
+build/
+*.spec
