@@ -9,9 +9,15 @@ from openpyxl import Workbook, load_workbook
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import CNPJ_LOTE_INTERVALO, CNPJ_LOTE_RETRY_INTERVALO, CNPJ_LOTE_RETRY_PASSOS
 from app.models.empresa import Empresa, formatar_cnpj, limpar_cnpj
 from app.services.certificados.windows import vincular_certificado_empresa
-from app.services.cnpj.consulta import CnpjConsultaError, consultar_cnpj, validar_cnpj
+from app.services.cnpj.consulta import (
+    CnpjConsultaError,
+    consultar_cnpj,
+    listar_providers_habilitados,
+    validar_cnpj,
+)
 from app.services.panambi.carteira import (
     ResultadoPanambi,
     aplicar_cadastro_em_empresa,
@@ -139,6 +145,8 @@ async def salvar_empresa_por_cnpj(
     cnpj_input: str,
     *,
     atualizar_existente: bool = True,
+    provider_preferido: str | None = None,
+    sincronizar_nfe: bool = True,
 ) -> tuple[Empresa | None, str, str]:
     """
     Cadastra ou atualiza empresa pelo CNPJ.
@@ -155,7 +163,7 @@ async def salvar_empresa_por_cnpj(
         return existente, "existente", "Já cadastrada"
 
     try:
-        dados = await consultar_cnpj(cnpj_limpo)
+        dados = await consultar_cnpj(cnpj_limpo, provider_preferido=provider_preferido)
     except CnpjConsultaError as e:
         return None, "erro", str(e)
 
@@ -187,7 +195,11 @@ async def salvar_empresa_por_cnpj(
         pass
 
     db.refresh(empresa)
-    if status in ("criada", "reativada") and empresa.nfe_nacional_aplicavel:
+    if (
+        sincronizar_nfe
+        and status in ("criada", "reativada")
+        and empresa.nfe_nacional_aplicavel
+    ):
         try:
             from app.services.empresas.nfe_nacional_sync import sincronizar_ao_cadastrar
 
@@ -216,6 +228,93 @@ def _status_label(status: str) -> str:
     return "Erro"
 
 
+async def _importar_cnpjs_rotativo(
+    db: Session,
+    cnpjs: list[tuple[int, str]],
+    *,
+    panambi_por_cnpj: dict | None = None,
+    intervalo_segundos: float | None = None,
+) -> tuple[list[ResultadoLinha], int, int, int, int]:
+    """
+    Importa CNPJs distribuindo consultas entre as APIs disponíveis.
+    Repete passagens para os que falharam por limite de API.
+    """
+    intervalo = intervalo_segundos if intervalo_segundos is not None else CNPJ_LOTE_INTERVALO
+    providers = listar_providers_habilitados()
+    pendente = list(cnpjs)
+    por_cnpj: dict[str, ResultadoLinha] = {}
+    cadastradas = reativadas = ja_existiam = erros = 0
+
+    def _ajustar_contagem(label: str, delta: int) -> None:
+        nonlocal cadastradas, reativadas, ja_existiam, erros
+        if label == "Cadastrada":
+            cadastradas += delta
+        elif label == "Reativada":
+            reativadas += delta
+        elif label == "Já existia":
+            ja_existiam += delta
+        elif label == "Erro":
+            erros += delta
+
+    for passe in range(max(1, CNPJ_LOTE_RETRY_PASSOS)):
+        if not pendente:
+            break
+        falhas: list[tuple[int, str]] = []
+
+        for idx, (num_linha, cnpj) in enumerate(pendente):
+            if idx > 0 or passe > 0:
+                await asyncio.sleep(intervalo)
+
+            provider = providers[idx % len(providers)] if providers else None
+            empresa, status, mensagem = await salvar_empresa_por_cnpj(
+                db,
+                cnpj,
+                atualizar_existente=True,
+                provider_preferido=provider,
+                sincronizar_nfe=False,
+            )
+            cnpj_fmt = formatar_cnpj(cnpj)
+            cadastro_aplicado: str | None = None
+
+            if empresa and panambi_por_cnpj and cnpj in panambi_por_cnpj:
+                linha_p = panambi_por_cnpj[cnpj]
+                if linha_p.cadastro_economico:
+                    aplicar_cadastro_em_empresa(empresa, linha_p)
+                    db.commit()
+                    cadastro_aplicado = linha_p.cadastro_economico
+                    mensagem = f"{mensagem} — cadastro {linha_p.cadastro_economico}"
+
+            label = _status_label(status)
+            anterior = por_cnpj.get(cnpj)
+            if anterior is None:
+                _ajustar_contagem(label, 1)
+            elif anterior.status != label:
+                _ajustar_contagem(anterior.status, -1)
+                _ajustar_contagem(label, 1)
+
+            por_cnpj[cnpj] = ResultadoLinha(
+                linha=num_linha,
+                cnpj=cnpj,
+                cnpj_formatado=cnpj_fmt,
+                razao_social=empresa.razao_social if empresa else None,
+                status=label,
+                mensagem=mensagem,
+                cadastro_economico=cadastro_aplicado or (
+                    anterior.cadastro_economico if anterior else None
+                ),
+            )
+
+            if status == "erro":
+                falhas.append((num_linha, cnpj))
+
+        if falhas and passe + 1 < CNPJ_LOTE_RETRY_PASSOS:
+            await asyncio.sleep(CNPJ_LOTE_RETRY_INTERVALO)
+        pendente = falhas
+
+    linhas_resultado = sorted(por_cnpj.values(), key=lambda r: r.linha)
+    return linhas_resultado, cadastradas, reativadas, ja_existiam, erros
+
+
 async def _importar_cnpjs_com_panambi_opcional(
     db: Session,
     conteudo: bytes,
@@ -227,47 +326,12 @@ async def _importar_cnpjs_com_panambi_opcional(
     cnpjs = extrair_cnpjs_do_excel(conteudo)
 
     panambi_por_cnpj = {linha.cnpj: linha for linha in linhas_panambi if linha.cnpj}
-    linhas_resultado: list[ResultadoLinha] = []
-    cadastradas = reativadas = ja_existiam = erros = 0
-
-    for idx, (num_linha, cnpj) in enumerate(cnpjs):
-        if idx > 0:
-            await asyncio.sleep(intervalo_segundos)
-
-        empresa, status, mensagem = await salvar_empresa_por_cnpj(
-            db, cnpj, atualizar_existente=True
-        )
-        cnpj_fmt = formatar_cnpj(cnpj)
-        cadastro_aplicado: str | None = None
-
-        if empresa and cnpj in panambi_por_cnpj:
-            linha_p = panambi_por_cnpj[cnpj]
-            if linha_p.cadastro_economico:
-                aplicar_cadastro_em_empresa(empresa, linha_p)
-                db.commit()
-                cadastro_aplicado = linha_p.cadastro_economico
-                mensagem = f"{mensagem} — cadastro {linha_p.cadastro_economico}"
-
-        if status == "criada":
-            cadastradas += 1
-        elif status == "reativada":
-            reativadas += 1
-        elif status in ("existente", "atualizada"):
-            ja_existiam += 1
-        else:
-            erros += 1
-
-        linhas_resultado.append(
-            ResultadoLinha(
-                linha=num_linha,
-                cnpj=cnpj,
-                cnpj_formatado=cnpj_fmt,
-                razao_social=empresa.razao_social if empresa else None,
-                status=_status_label(status),
-                mensagem=mensagem,
-                cadastro_economico=cadastro_aplicado,
-            )
-        )
+    linhas_resultado, cadastradas, reativadas, ja_existiam, erros = await _importar_cnpjs_rotativo(
+        db,
+        cnpjs,
+        panambi_por_cnpj=panambi_por_cnpj,
+        intervalo_segundos=intervalo_segundos,
+    )
 
     panambi_resultado: ResultadoPanambi | None = None
     if formato == "misto":
@@ -297,45 +361,20 @@ async def _importar_planilha_panambi(
     if not linhas:
         raise ValueError("Nenhum cadastro econômico válido encontrado na planilha Panambi.")
 
-    linhas_resultado: list[ResultadoLinha] = []
-    cadastradas = reativadas = ja_existiam = erros = 0
     com_cnpj = [linha for linha in linhas if linha.cnpj]
+    cnpjs_planilha = [(linha.linha, linha.cnpj) for linha in com_cnpj]
+    panambi_map = {linha.cnpj: linha for linha in com_cnpj}
 
-    for idx, linha in enumerate(com_cnpj):
-        if idx > 0:
-            await asyncio.sleep(intervalo_segundos)
+    linhas_resultado, cadastradas, reativadas, ja_existiam, erros = await _importar_cnpjs_rotativo(
+        db,
+        cnpjs_planilha,
+        panambi_por_cnpj=panambi_map,
+        intervalo_segundos=intervalo_segundos,
+    )
 
-        empresa, status, mensagem = await salvar_empresa_por_cnpj(
-            db, linha.cnpj, atualizar_existente=True
-        )
-        cadastro_aplicado: str | None = None
-
-        if empresa and linha.cadastro_economico:
-            aplicar_cadastro_em_empresa(empresa, linha)
-            db.commit()
-            cadastro_aplicado = linha.cadastro_economico
-            mensagem = f"{mensagem} — cadastro {linha.cadastro_economico}"
-
-        if status == "criada":
-            cadastradas += 1
-        elif status == "reativada":
-            reativadas += 1
-        elif status in ("existente", "atualizada"):
-            ja_existiam += 1
-        else:
-            erros += 1
-
-        linhas_resultado.append(
-            ResultadoLinha(
-                linha=linha.linha,
-                cnpj=linha.cnpj,
-                cnpj_formatado=formatar_cnpj(linha.cnpj),
-                razao_social=empresa.razao_social if empresa else linha.razao_social,
-                status=_status_label(status),
-                mensagem=mensagem,
-                cadastro_economico=cadastro_aplicado,
-            )
-        )
+    for item in linhas_resultado:
+        if not item.razao_social and item.cnpj in panambi_map:
+            item.razao_social = panambi_map[item.cnpj].razao_social
 
     sem_cnpj = [linha for linha in linhas if not linha.cnpj]
     panambi_resultado = vincular_carteira_panambi(db, sem_cnpj) if sem_cnpj else None
@@ -368,52 +407,27 @@ async def importar_empresas_lote(
     db: Session,
     conteudo: bytes,
     *,
-    intervalo_segundos: float = 1.5,
+    intervalo_segundos: float | None = None,
 ) -> ResultadoLote:
+    intervalo = intervalo_segundos if intervalo_segundos is not None else CNPJ_LOTE_INTERVALO
     formato = detectar_formato_planilha(conteudo)
 
     if formato == "panambi":
         return await _importar_planilha_panambi(
-            db, conteudo, intervalo_segundos=intervalo_segundos
+            db, conteudo, intervalo_segundos=intervalo
         )
 
     if formato == "misto":
         return await _importar_cnpjs_com_panambi_opcional(
-            db, conteudo, intervalo_segundos=intervalo_segundos, formato=formato
+            db, conteudo, intervalo_segundos=intervalo, formato=formato
         )
 
     cnpjs = extrair_cnpjs_do_excel(conteudo)
-    linhas_resultado: list[ResultadoLinha] = []
-    cadastradas = reativadas = ja_existiam = erros = 0
-
-    for idx, (num_linha, cnpj) in enumerate(cnpjs):
-        if idx > 0:
-            await asyncio.sleep(intervalo_segundos)
-
-        empresa, status, mensagem = await salvar_empresa_por_cnpj(
-            db, cnpj, atualizar_existente=True
-        )
-        cnpj_fmt = formatar_cnpj(cnpj)
-
-        if status == "criada":
-            cadastradas += 1
-        elif status == "reativada":
-            reativadas += 1
-        elif status in ("existente", "atualizada"):
-            ja_existiam += 1
-        else:
-            erros += 1
-
-        linhas_resultado.append(
-            ResultadoLinha(
-                linha=num_linha,
-                cnpj=cnpj,
-                cnpj_formatado=cnpj_fmt,
-                razao_social=empresa.razao_social if empresa else None,
-                status=_status_label(status),
-                mensagem=mensagem,
-            )
-        )
+    linhas_resultado, cadastradas, reativadas, ja_existiam, erros = await _importar_cnpjs_rotativo(
+        db,
+        cnpjs,
+        intervalo_segundos=intervalo,
+    )
 
     return ResultadoLote(
         total_linhas=len(cnpjs),
@@ -451,6 +465,8 @@ async def atualizar_cadastro_todas_empresas(
         .order_by(Empresa.razao_social)
         .all()
     )
+    providers = listar_providers_habilitados()
+    intervalo = intervalo_segundos if intervalo_segundos is not None else CNPJ_LOTE_INTERVALO
 
     atualizadas = 0
     erros = 0
@@ -458,10 +474,15 @@ async def atualizar_cadastro_todas_empresas(
 
     for idx, empresa in enumerate(empresas):
         if idx > 0:
-            await asyncio.sleep(intervalo_segundos)
+            await asyncio.sleep(intervalo)
 
+        provider = providers[idx % len(providers)] if providers else None
         _, status, mensagem = await salvar_empresa_por_cnpj(
-            db, empresa.cnpj, atualizar_existente=True
+            db,
+            empresa.cnpj,
+            atualizar_existente=True,
+            provider_preferido=provider,
+            sincronizar_nfe=False,
         )
         if status == "erro":
             erros += 1

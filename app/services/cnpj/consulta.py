@@ -1,13 +1,34 @@
-"""Consulta CNPJ com fallback: CNPJ.ws → CNPJa → ReceitaWS."""
+"""Consulta CNPJ com rotação entre APIs, cache e tolerância a limites."""
 
+from __future__ import annotations
+
+import asyncio
 import re
-from dataclasses import dataclass, field
-from typing import Any
+import time
+from dataclasses import asdict, dataclass, field
+from typing import Any, Callable, Awaitable
 
 import httpx
 
-from app.config import CNPJA_API_KEY, CNPJ_WS_TOKEN, RECEITAWS_TOKEN
+from app.config import (
+    CNPJA_API_KEY,
+    CNPJ_BRASILAPI_COOLDOWN_429,
+    CNPJ_BRASILAPI_INTERVALO,
+    CNPJ_CNPJA_COOLDOWN_429,
+    CNPJ_RECEITAWS_COOLDOWN_429,
+    CNPJ_RECEITAWS_INTERVALO,
+    CNPJ_WS_COOLDOWN_429,
+    CNPJ_WS_TOKEN,
+    RECEITAWS_TOKEN,
+)
 from app.models.empresa import limpar_cnpj
+from app.services.cnpj.cache import guardar as cache_guardar, obter as cache_obter
+from app.services.cnpj.rate_limit import (
+    provider_disponivel,
+    registrar_chamada,
+    registrar_cooldown,
+    segundos_ate_liberar,
+)
 
 
 @dataclass
@@ -35,6 +56,35 @@ class CnpjConsultaError(Exception):
     pass
 
 
+class CnpjRateLimitError(CnpjConsultaError):
+    def __init__(self, provider_id: str, cooldown_seg: float, mensagem: str) -> None:
+        self.provider_id = provider_id
+        self.cooldown_seg = cooldown_seg
+        super().__init__(mensagem)
+
+
+@dataclass(frozen=True)
+class _Provider:
+    id: str
+    nome: str
+    func: Callable[[str], Awaitable[DadosCnpj | None]]
+    intervalo_minimo: float = 0.0
+    cooldown_429: float = 600.0
+    requer_token: str | None = None
+
+    def habilitado(self) -> bool:
+        if not self.requer_token:
+            return True
+        from app.config import CNPJ_WS_TOKEN, CNPJA_API_KEY, RECEITAWS_TOKEN
+
+        tokens = {
+            "CNPJ_WS_TOKEN": CNPJ_WS_TOKEN,
+            "CNPJA_API_KEY": CNPJA_API_KEY,
+            "RECEITAWS_TOKEN": RECEITAWS_TOKEN,
+        }
+        return bool(tokens.get(self.requer_token, ""))
+
+
 def validar_cnpj(cnpj: str) -> str:
     c = limpar_cnpj(cnpj)
     if len(c) != 14:
@@ -42,6 +92,17 @@ def validar_cnpj(cnpj: str) -> str:
     if c == c[0] * 14:
         raise CnpjConsultaError("CNPJ inválido.")
     return c
+
+
+def _dados_from_cache(raw: dict[str, Any]) -> DadosCnpj:
+    raw_copy = dict(raw)
+    raw_payload = raw_copy.pop("raw", {})
+    return DadosCnpj(raw=raw_payload or {}, **raw_copy)
+
+
+def _dados_to_cache(dados: DadosCnpj) -> dict[str, Any]:
+    payload = asdict(dados)
+    return payload
 
 
 async def _consultar_cnpj_ws(cnpj: str) -> DadosCnpj | None:
@@ -55,7 +116,11 @@ async def _consultar_cnpj_ws(cnpj: str) -> DadosCnpj | None:
         if resp.status_code == 404:
             return None
         if resp.status_code == 429:
-            raise CnpjConsultaError("Limite da API CNPJ.ws atingido. Tente novamente em alguns minutos.")
+            raise CnpjRateLimitError(
+                "cnpj_ws",
+                CNPJ_WS_COOLDOWN_429,
+                "Limite da API CNPJ.ws atingido.",
+            )
         resp.raise_for_status()
         data = resp.json()
 
@@ -93,14 +158,20 @@ async def _consultar_cnpj_ws(cnpj: str) -> DadosCnpj | None:
 
 
 async def _consultar_cnpja(cnpj: str) -> DadosCnpj | None:
-    headers = {"Authorization": CNPJA_API_KEY} if CNPJA_API_KEY else {}
+    if not CNPJA_API_KEY:
+        return None
+    headers = {"Authorization": CNPJA_API_KEY}
     url = f"https://api.cnpja.com/office/{cnpj}"
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.get(url, headers=headers)
         if resp.status_code in (404, 400):
             return None
         if resp.status_code == 429:
-            raise CnpjConsultaError("Limite da API CNPJa atingido. Tente novamente em alguns minutos.")
+            raise CnpjRateLimitError(
+                "cnpja",
+                CNPJ_CNPJA_COOLDOWN_429,
+                "Limite da API CNPJa atingido.",
+            )
         resp.raise_for_status()
         data = resp.json()
 
@@ -148,8 +219,10 @@ async def _consultar_receitaws(cnpj: str) -> DadosCnpj | None:
         if resp.status_code == 404:
             return None
         if resp.status_code == 429:
-            raise CnpjConsultaError(
-                "Limite da API ReceitaWS atingido (3 consultas/min no plano gratuito). Aguarde 1 minuto."
+            raise CnpjRateLimitError(
+                "receitaws",
+                CNPJ_RECEITAWS_COOLDOWN_429,
+                "Limite da API ReceitaWS atingido.",
             )
         resp.raise_for_status()
         data = resp.json()
@@ -182,6 +255,166 @@ async def _consultar_receitaws(cnpj: str) -> DadosCnpj | None:
     )
 
 
+async def _consultar_brasilapi(cnpj: str) -> DadosCnpj | None:
+    url = f"https://brasilapi.com.br/api/cnpj/v1/{cnpj}"
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        resp = await client.get(url)
+        if resp.status_code == 404:
+            return None
+        if resp.status_code == 429:
+            raise CnpjRateLimitError(
+                "brasilapi",
+                CNPJ_BRASILAPI_COOLDOWN_429,
+                "Limite da Brasil API atingido.",
+            )
+        resp.raise_for_status()
+        data = resp.json()
+
+    cnae = data.get("cnae_fiscal")
+    cod_mun = data.get("codigo_municipio_ibge") or data.get("codigo_municipio")
+
+    return DadosCnpj(
+        cnpj=cnpj,
+        razao_social=data.get("razao_social", "") or data.get("nome", ""),
+        nome_fantasia=data.get("nome_fantasia") or None,
+        logradouro=data.get("logradouro"),
+        numero=str(data.get("numero") or "") or None,
+        complemento=data.get("complemento"),
+        bairro=data.get("bairro"),
+        municipio=data.get("municipio"),
+        uf=data.get("uf"),
+        cep=_limpar_cep(data.get("cep")),
+        cnae=str(cnae) if cnae else None,
+        situacao_cadastral=data.get("descricao_situacao_cadastral") or data.get("situacao_cadastral"),
+        codigo_municipio=str(cod_mun) if cod_mun else None,
+        api_fonte="brasilapi",
+        raw=data,
+    )
+
+
+_PROVIDERS: tuple[_Provider, ...] = (
+    _Provider(
+        "cnpja",
+        "CNPJa",
+        _consultar_cnpja,
+        intervalo_minimo=0.5,
+        cooldown_429=CNPJ_CNPJA_COOLDOWN_429,
+        requer_token="CNPJA_API_KEY",
+    ),
+    _Provider(
+        "receitaws",
+        "ReceitaWS",
+        _consultar_receitaws,
+        intervalo_minimo=CNPJ_RECEITAWS_INTERVALO,
+        cooldown_429=CNPJ_RECEITAWS_COOLDOWN_429,
+    ),
+    _Provider(
+        "brasilapi",
+        "Brasil API",
+        _consultar_brasilapi,
+        intervalo_minimo=CNPJ_BRASILAPI_INTERVALO,
+        cooldown_429=CNPJ_BRASILAPI_COOLDOWN_429,
+    ),
+    _Provider(
+        "cnpj_ws",
+        "CNPJ.ws",
+        _consultar_cnpj_ws,
+        intervalo_minimo=0.5,
+        cooldown_429=CNPJ_WS_COOLDOWN_429,
+    ),
+)
+
+
+def listar_providers_habilitados() -> list[str]:
+    return [p.id for p in _PROVIDERS if p.habilitado()]
+
+
+def _ordenar_providers(provider_preferido: str | None) -> list[_Provider]:
+    habilitados = [p for p in _PROVIDERS if p.habilitado()]
+    if not provider_preferido:
+        return habilitados
+    preferidos = [p for p in habilitados if p.id == provider_preferido]
+    outros = [p for p in habilitados if p.id != provider_preferido]
+    return preferidos + outros
+
+
+async def _aguardar_provider(provider: _Provider, max_espera: float = 120.0) -> bool:
+    inicio = time.monotonic()
+    while True:
+        restante = segundos_ate_liberar(
+            provider.id, intervalo_minimo=provider.intervalo_minimo
+        )
+        if restante <= 0:
+            return True
+        if time.monotonic() - inicio + restante > max_espera:
+            return False
+        await asyncio.sleep(min(restante, 5.0))
+
+
+async def _consultar_provider(provider: _Provider, cnpj: str) -> DadosCnpj | None:
+    if not await _aguardar_provider(provider):
+        raise CnpjRateLimitError(
+            provider.id,
+            segundos_ate_liberar(provider.id, intervalo_minimo=provider.intervalo_minimo),
+            f"{provider.nome} em pausa — aguarde antes de nova consulta.",
+        )
+    registrar_chamada(provider.id)
+    return await provider.func(cnpj)
+
+
+async def consultar_cnpj(
+    cnpj_input: str,
+    *,
+    provider_preferido: str | None = None,
+) -> DadosCnpj:
+    cnpj = validar_cnpj(cnpj_input)
+
+    cached = cache_obter(cnpj)
+    if cached:
+        dados = _dados_from_cache(cached)
+        if dados.razao_social:
+            return dados
+
+    providers = _ordenar_providers(provider_preferido)
+    if not providers:
+        raise CnpjConsultaError(
+            "Nenhuma API de CNPJ configurada. Preencha as chaves no .env "
+            "(CNPJa, ReceitaWS) ou use Brasil API / CNPJ.ws público."
+        )
+
+    erros: list[str] = []
+    limites: list[str] = []
+
+    for provider in providers:
+        if not provider_disponivel(provider.id, intervalo_minimo=provider.intervalo_minimo):
+            restante = int(
+                segundos_ate_liberar(provider.id, intervalo_minimo=provider.intervalo_minimo)
+            )
+            if restante > 0:
+                limites.append(f"{provider.nome}: aguardar {restante}s")
+            continue
+
+        try:
+            resultado = await _consultar_provider(provider, cnpj)
+            if resultado and resultado.razao_social:
+                cache_guardar(cnpj, _dados_to_cache(resultado))
+                return resultado
+        except CnpjRateLimitError as exc:
+            registrar_cooldown(exc.provider_id, exc.cooldown_seg)
+            limites.append(f"{provider.nome}: limite ({int(exc.cooldown_seg)}s)")
+        except httpx.HTTPError as exc:
+            erros.append(f"{provider.nome}: conexão ({exc})")
+        except Exception as exc:
+            erros.append(f"{provider.nome}: {exc}")
+
+    msg = "CNPJ não encontrado ou todas as APIs indisponíveis."
+    if limites:
+        msg += " Limites: " + "; ".join(limites[:4])
+    if erros:
+        msg += " Erros: " + "; ".join(erros[:4])
+    raise CnpjConsultaError(msg)
+
+
 def _limpar_cep(cep: str | None) -> str | None:
     if not cep:
         return None
@@ -192,7 +425,6 @@ def _extrair_inscricao_estadual(
     inscricoes: list[dict[str, Any]] | None,
     uf: str | None,
 ) -> tuple[str | None, str | None]:
-    """Escolhe a IE do estado da empresa; prioriza inscrição ativa."""
     if not inscricoes:
         return None, None
 
@@ -254,29 +486,3 @@ def _extrair_ie_cnpja(data: dict[str, Any], uf: str | None) -> tuple[str | None,
             )
         return _extrair_inscricao_estadual(normalizadas, uf)
     return None, None
-
-
-async def consultar_cnpj(cnpj_input: str) -> DadosCnpj:
-    cnpj = validar_cnpj(cnpj_input)
-    erros: list[str] = []
-
-    for nome, func in [
-        ("CNPJ.ws", _consultar_cnpj_ws),
-        ("CNPJa", _consultar_cnpja),
-        ("ReceitaWS", _consultar_receitaws),
-    ]:
-        try:
-            resultado = await func(cnpj)
-            if resultado and resultado.razao_social:
-                return resultado
-        except CnpjConsultaError:
-            raise
-        except httpx.HTTPError as e:
-            erros.append(f"{nome}: erro de conexão ({e})")
-        except Exception as e:
-            erros.append(f"{nome}: {e}")
-
-    msg = "CNPJ não encontrado nas APIs consultadas."
-    if erros:
-        msg += " Detalhes: " + "; ".join(erros)
-    raise CnpjConsultaError(msg)

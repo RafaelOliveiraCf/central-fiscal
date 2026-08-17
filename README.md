@@ -41,7 +41,7 @@ Edite o arquivo `.env` para ajustar o servidor e chaves opcionais:
 | `NFSE_PANAMBI_USERNAME` / `PASSWORD` | Credenciais Atende.Net (ou configure na interface) |
 | `PORT` | Porta do servidor (padrão 8000) |
 
-Sem chaves de CNPJ, o sistema usa APIs públicas com limite diário.
+Sem chaves de CNPJ, o sistema usa **Brasil API** e **CNPJ.ws público** (com limites menores). Para importação de muitas empresas, configure **CNPJa** e **ReceitaWS** no `.env`.
 
 ## Fluxo de trabalho
 
