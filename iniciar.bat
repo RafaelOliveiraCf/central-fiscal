@@ -8,7 +8,14 @@ echo   Central Fiscal - Iniciando sistema...
 echo ========================================
 echo.
 
-python scripts\check_python.py
+set "PYCMD=python"
+where py >nul 2>&1
+if not errorlevel 1 (
+    py -3.12 -c "pass" >nul 2>&1
+    if not errorlevel 1 set "PYCMD=py -3.12"
+)
+
+%PYCMD% scripts\check_python.py
 if errorlevel 1 (
     pause
     exit /b 1
@@ -16,9 +23,9 @@ if errorlevel 1 (
 
 if not exist ".venv\Scripts\python.exe" (
     echo Criando ambiente virtual...
-    python -m venv .venv
+    %PYCMD% -m venv .venv
     if errorlevel 1 (
-        echo ERRO: Python nao encontrado. Instale Python 3.11+ em https://python.org
+        echo ERRO: Python nao encontrado. Instale Python 3.12 em https://python.org
         pause
         exit /b 1
     )
@@ -29,8 +36,14 @@ echo Instalando dependencias...
 ".venv\Scripts\python.exe" -m pip install -q -r requirements.txt
 if errorlevel 1 (
     echo.
-    echo ERRO: Falha ao instalar dependencias. Verifique sua conexao e o Python 3.11+.
-    echo Tente manualmente: .venv\Scripts\python.exe -m pip install -r requirements.txt
+    echo ERRO: Falha ao instalar dependencias.
+    echo Tente: .venv\Scripts\python.exe -m pip install -r requirements.txt
+    pause
+    exit /b 1
+)
+
+".venv\Scripts\python.exe" scripts\verify_deps.py
+if errorlevel 1 (
     pause
     exit /b 1
 )
