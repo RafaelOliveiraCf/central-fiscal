@@ -53,7 +53,9 @@ async def iniciar_captura(
     competencia: str = Form(...),
     tipos_nfse: str = Form(""),
     tipos_nfse_panambi: str = Form(""),
-    tipos_nfe: str = Form(""),
+    tipos_nfe_nacional: str = Form(""),
+    tipos_nfe_rs: str = Form(""),
+    tipos_nfe_sc: str = Form(""),
     tipos_cte: str = Form(""),
     empresa_ids: list[int] = Form(default=[]),
     db: Session = Depends(get_db),
@@ -63,8 +65,12 @@ async def iniciar_captura(
         tipos.append(TipoDocumento.NFSE.value)
     if tipos_nfse_panambi:
         tipos.append(TipoDocumento.NFSE_PANAMBI.value)
-    if tipos_nfe:
-        tipos.append(TipoDocumento.NFE.value)
+    if tipos_nfe_nacional:
+        tipos.append(TipoDocumento.NFE_NACIONAL.value)
+    if tipos_nfe_rs:
+        tipos.append(TipoDocumento.NFE_RS.value)
+    if tipos_nfe_sc:
+        tipos.append(TipoDocumento.NFE_SC.value)
     if tipos_cte:
         tipos.append(TipoDocumento.CTE.value)
 

@@ -30,6 +30,9 @@ TIPOS_COM_PDF = frozenset({
 
 _TIPOS_JOB_PARA_STORAGE = {
     TipoDocumento.NFSE_PANAMBI.value: TipoDocumento.NFSE.value,
+    TipoDocumento.NFE_NACIONAL.value: TipoDocumento.NFE.value,
+    TipoDocumento.NFE_RS.value: TipoDocumento.NFE.value,
+    TipoDocumento.NFE_SC.value: TipoDocumento.NFE.value,
 }
 
 

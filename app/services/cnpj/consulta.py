@@ -158,9 +158,9 @@ async def _consultar_cnpj_ws(cnpj: str) -> DadosCnpj | None:
 
 
 async def _consultar_cnpja(cnpj: str) -> DadosCnpj | None:
-    if not CNPJA_API_KEY:
-        return None
-    headers = {"Authorization": CNPJA_API_KEY}
+    headers: dict[str, str] = {}
+    if CNPJA_API_KEY:
+        headers["Authorization"] = CNPJA_API_KEY
     url = f"https://api.cnpja.com/office/{cnpj}"
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.get(url, headers=headers)
@@ -299,7 +299,6 @@ _PROVIDERS: tuple[_Provider, ...] = (
         _consultar_cnpja,
         intervalo_minimo=0.5,
         cooldown_429=CNPJ_CNPJA_COOLDOWN_429,
-        requer_token="CNPJA_API_KEY",
     ),
     _Provider(
         "receitaws",
@@ -378,8 +377,7 @@ async def consultar_cnpj(
     providers = _ordenar_providers(provider_preferido)
     if not providers:
         raise CnpjConsultaError(
-            "Nenhuma API de CNPJ configurada. Preencha as chaves no .env "
-            "(CNPJa, ReceitaWS) ou use Brasil API / CNPJ.ws público."
+            "Nenhuma API de consulta CNPJ disponível."
         )
 
     erros: list[str] = []

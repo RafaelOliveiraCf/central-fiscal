@@ -36,12 +36,12 @@ Edite o arquivo `.env` para ajustar o servidor e chaves opcionais:
 | Variável | Uso |
 |----------|-----|
 | `CNPJ_WS_TOKEN` | [CNPJ.ws](https://www.cnpj.ws/) — cadastro de empresas |
-| `CNPJA_API_KEY` | [CNPJa](https://cnpja.com/) |
+| `CNPJA_API_KEY` | [CNPJa](https://cnpja.com/) — opcional (plano público sem chave) |
 | `RECEITAWS_TOKEN` | [ReceitaWS](https://receitaws.com.br/) |
 | `NFSE_PANAMBI_USERNAME` / `PASSWORD` | Credenciais Atende.Net (ou configure na interface) |
 | `PORT` | Porta do servidor (padrão 8000) |
 
-Sem chaves de CNPJ, o sistema usa **Brasil API** e **CNPJ.ws público** (com limites menores). Para importação de muitas empresas, configure **CNPJa** e **ReceitaWS** no `.env`.
+Sem chaves no `.env`, o sistema usa o **limite público** de CNPJa, Brasil API e CNPJ.ws. Chaves opcionais aumentam o limite diário.
 
 ## Fluxo de trabalho
 

@@ -12,9 +12,14 @@ from app.database import Base
 class TipoDocumento(str, Enum):
     NFSE = "nfse"
     NFSE_PANAMBI = "nfse_panambi"
+    # Tipo armazenado em documentos_fiscais (não é rota de captura na UI)
     NFE = "nfe"
     NFCE = "nfce"
     CTE = "cte"
+    # Rotas de captura NFe (selecionáveis separadamente)
+    NFE_NACIONAL = "nfe_nacional"
+    NFE_RS = "nfe_rs"
+    NFE_SC = "nfe_sc"
 
 
 class PapelNota(str, Enum):

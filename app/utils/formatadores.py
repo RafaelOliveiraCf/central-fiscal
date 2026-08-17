@@ -41,6 +41,9 @@ _LABEL_TIPO_DOCUMENTO = {
     "nfe": "NFe",
     "nfce": "NFC-e",
     "cte": "CTe",
+    "nfe_nacional": "NFe nacional",
+    "nfe_rs": "NFe/NFC-e RS",
+    "nfe_sc": "NFe/NFC-e SC",
 }
 
 

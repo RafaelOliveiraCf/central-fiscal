@@ -43,6 +43,9 @@ from app.services.captura.utils import (
     documento_competencia_igual,
 )
 from app.services.empresas.captura import (
+    captura_nfe_nacional_selecionada,
+    captura_nfe_rs_selecionada,
+    captura_nfe_sc_selecionada,
     empresa_elegivel_captura,
     empresa_usa_rota_contador,
     empresa_usa_rota_nfe_contador,
@@ -768,12 +771,11 @@ class CapturaEngine:
                 return True
 
             capturadores_nacionais = {
-                TipoDocumento.NFE.value: nfe_nacional.capturar_nfe_empresa,
                 TipoDocumento.NFSE.value: nfse_nacional.capturar_nfse_empresa,
                 TipoDocumento.CTE.value: cte_nacional.capturar_cte_empresa,
             }
 
-            if TipoDocumento.NFE.value in tipos:
+            if captura_nfe_nacional_selecionada(tipos):
                 if thumbprint_empresa:
                     if not empresa_nfe_nacional_liberada(empresa):
                         nfe_nacional_bloqueada = True
@@ -781,18 +783,22 @@ class CapturaEngine:
                     elif not executar_captura(
                         nfe_nacional.capturar_nfe_empresa,
                         thumbprint_empresa,
-                        "NFe/NFC-e nacional",
+                        "NFe nacional",
                     ):
                         return
                 elif empresa_usa_rota_nfe_contador(empresa):
                     progresso(
-                        "NFe nacional ignorada — empresa sem certificado próprio "
-                        "(apenas rotas RS/SC via contador)."
+                        "NFe nacional ignorada — empresa sem certificado próprio."
                     )
 
             if thumbprint_empresa:
                 for tipo in tipos:
-                    if tipo == TipoDocumento.NFE.value:
+                    if tipo in (
+                        TipoDocumento.NFE.value,
+                        TipoDocumento.NFE_NACIONAL.value,
+                        TipoDocumento.NFE_RS.value,
+                        TipoDocumento.NFE_SC.value,
+                    ):
                         continue
                     capturar = capturadores_nacionais.get(tipo)
                     if not capturar:
@@ -874,7 +880,11 @@ class CapturaEngine:
                     ):
                         return
 
-            if contadores and TipoDocumento.NFE.value in tipos and empresa_usa_rota_nfe_contador(empresa):
+            if (
+                contadores
+                and captura_nfe_rs_selecionada(tipos)
+                and empresa_usa_rota_nfe_contador(empresa)
+            ):
                 if uf == "RS":
                     if not executar_captura(
                         nfe_rs_contador.capturar_nfe_rs_empresa,
@@ -882,7 +892,15 @@ class CapturaEngine:
                         "NFe/NFC-e RS (contador)",
                     ):
                         return
-                elif uf == "SC":
+                elif uf != "SC":
+                    progresso("NFe RS ignorada — empresa não é de RS.")
+
+            if (
+                contadores
+                and captura_nfe_sc_selecionada(tipos)
+                and empresa_usa_rota_nfe_contador(empresa)
+            ):
+                if uf == "SC":
                     if not executar_captura(
                         nfe_sc_contador.capturar_nfe_sc_empresa,
                         thumbprint_contador,
@@ -895,6 +913,8 @@ class CapturaEngine:
                         "NFC-e SC (contador)",
                     ):
                         return
+                elif uf != "RS":
+                    progresso("NFe/NFC-e SC ignorada — empresa não é de SC.")
 
             processar_pdfs_pendentes()
 
@@ -928,7 +948,7 @@ class CapturaEngine:
                         f" — {na_competencia_puladas} na competência {job.competencia}"
                     )
             else:
-                if nfe_nacional_bloqueada and TipoDocumento.NFE.value in tipos:
+                if nfe_nacional_bloqueada and captura_nfe_nacional_selecionada(tipos):
                     item.mensagem = mensagem_aguardando_nfe_nacional(empresa)
                 else:
                     item.mensagem = "Nenhum documento novo encontrado"

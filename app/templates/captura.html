@@ -82,11 +82,25 @@
               <span class="tipo-doc-desc">Prefeitura Panambi/RS (Atende.Net)</span>
             </span>
           </label>
-          <label class="tipo-doc-card" title="Nacional exige certificado da empresa; RS/SC usam certificado do contador. Falhas em uma rota não interrompem as demais.">
-            <input type="checkbox" name="tipos_nfe" value="1" class="tipo-doc-check">
+          <label class="tipo-doc-card" title="Portal nacional — exige certificado e-CNPJ da empresa. Bloqueio SEFAZ (cStat 656) afeta apenas esta rota.">
+            <input type="checkbox" name="tipos_nfe_nacional" value="1" class="tipo-doc-check">
             <span class="tipo-doc-conteudo">
-              <span class="tipo-doc-nome">NFe / NFC-e</span>
-              <span class="tipo-doc-desc">Nacional + RS/SC via contador</span>
+              <span class="tipo-doc-nome">NFe nacional</span>
+              <span class="tipo-doc-desc">Distribuição nacional (e-CNPJ)</span>
+            </span>
+          </label>
+          <label class="tipo-doc-card" title="SEFAZ RS — certificado do contador. Independente do bloqueio no portal nacional.">
+            <input type="checkbox" name="tipos_nfe_rs" value="1" class="tipo-doc-check">
+            <span class="tipo-doc-conteudo">
+              <span class="tipo-doc-nome">NFe/NFC-e RS</span>
+              <span class="tipo-doc-desc">SEFAZ RS via certificado do contador</span>
+            </span>
+          </label>
+          <label class="tipo-doc-card" title="SEFAZ SC — certificado do contador. Independente do bloqueio no portal nacional.">
+            <input type="checkbox" name="tipos_nfe_sc" value="1" class="tipo-doc-check">
+            <span class="tipo-doc-conteudo">
+              <span class="tipo-doc-nome">NFe/NFC-e SC</span>
+              <span class="tipo-doc-desc">SEFAZ SC via certificado do contador</span>
             </span>
           </label>
           <label class="tipo-doc-card">

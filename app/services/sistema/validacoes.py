@@ -20,9 +20,11 @@ from app.models.empresa import Empresa, STATUS_CERTIFICADO_VALIDO, StatusCertifi
 from app.services.certificados.windows import listar_certificados, obter_certificados_contador
 from app.services.configuracao.panambi import panambi_configurado
 from app.services.empresas.captura import (
+    captura_nfe_nacional_selecionada,
+    captura_nfe_rs_selecionada,
+    captura_nfe_sc_selecionada,
     empresa_elegivel_captura,
     empresa_usa_rota_contador,
-    empresa_usa_rota_nfe_contador,
     motivo_elegibilidade_captura,
 )
 
@@ -416,21 +418,41 @@ def validar_inicio_captura(
                     "NFSe/CTe nacionais serão ignorados."
                 )
 
-        if TipoDocumento.NFE.value in tipos_ok:
-            if not tem_cert and not (empresa_usa_rota_nfe_contador(empresa) and contadores):
+        if captura_nfe_nacional_selecionada(tipos_ok):
+            if not tem_cert:
                 avisos.append(
                     f"{empresa.razao_social}: sem certificado — NFe nacional será ignorada."
                 )
             elif empresa.nfe_nacional_aplicavel and not empresa.nfe_nacional_liberada:
                 avisos.append(
-                    f"{empresa.razao_social}: NFe Nacional bloqueada pela SEFAZ — "
+                    f"{empresa.razao_social}: NFe nacional bloqueada pela SEFAZ — "
                     "aguarde liberação na coluna Rota nacional (Empresas)."
+                )
+
+        if captura_nfe_rs_selecionada(tipos_ok) or captura_nfe_sc_selecionada(tipos_ok):
+            uf = (empresa.uf or "").upper()
+            if not contadores:
+                avisos.append(
+                    f"{empresa.razao_social}: rotas RS/SC selecionadas, mas o certificado "
+                    "do escritório não está marcado em Certificados."
+                )
+            elif captura_nfe_rs_selecionada(tipos_ok) and uf != "RS":
+                avisos.append(
+                    f"{empresa.razao_social}: NFe RS selecionada, mas a empresa não é de RS."
+                )
+            elif captura_nfe_sc_selecionada(tipos_ok) and uf != "SC":
+                avisos.append(
+                    f"{empresa.razao_social}: NFe/NFC-e SC selecionada, mas a empresa não é de SC."
                 )
 
         if empresa.certificado_status == StatusCertificado.VENCIDO.value:
             if any(
                 t in tipos_ok
-                for t in (TipoDocumento.NFSE.value, TipoDocumento.NFE.value, TipoDocumento.CTE.value)
+                for t in (
+                    TipoDocumento.NFSE.value,
+                    TipoDocumento.NFE_NACIONAL.value,
+                    TipoDocumento.CTE.value,
+                )
             ):
                 avisos.append(
                     f"{empresa.razao_social}: certificado vencido — rotas nacionais podem falhar."
