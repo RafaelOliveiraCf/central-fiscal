@@ -9,7 +9,7 @@ Guia completo de instalação para a equipe: **[DISTRIBUICAO.md](DISTRIBUICAO.md
 ## Requisitos
 
 - Windows 10 ou superior
-- Python 3.11 ou superior ([python.org](https://www.python.org/downloads/))
+- Python 3.11 a 3.13 (recomendado). Python 3.14 exige SQLAlchemy 2.0.51+ (já no `requirements.txt`). ([python.org](https://www.python.org/downloads/))
 - Certificados digitais instalados no Windows (A1 ou A3/token)
 - Conexão com internet para consultas fiscais e APIs de CNPJ
 
@@ -94,7 +94,7 @@ encerrar_servidor.bat    REM Encerra instâncias na porta 8000/8001
 | NFSe ADN com limite | Aguarde — o sistema pausa e retoma automaticamente (erro 429) |
 | SEFAZ cStat 656 | Aguarde ~1 hora antes de nova consulta NFe (consumo indevido) |
 | Certificado vencido | Renove o e-CNPJ e clique em **Atualizar lista** em Certificados |
-| Pouco espaço em disco | Libere pelo menos 500 MB (recomendado 2 GB para capturas grandes) |
+| Python 3.14 + erro SQLAlchemy | `git pull`, apague `.venv` e rode `iniciar.bat` de novo |
 
 O painel **Diagnóstico do sistema** em `/captura` resume o estado atual e indica correções.
 

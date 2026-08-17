@@ -8,6 +8,12 @@ echo   Central Fiscal - Iniciando sistema...
 echo ========================================
 echo.
 
+python scripts\check_python.py
+if errorlevel 1 (
+    pause
+    exit /b 1
+)
+
 if not exist ".venv\Scripts\python.exe" (
     echo Criando ambiente virtual...
     python -m venv .venv
