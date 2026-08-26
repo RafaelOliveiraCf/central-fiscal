@@ -64,12 +64,12 @@ class AgentCorsMiddleware(BaseHTTPMiddleware):
         origin = request.headers.get("origin", "")
 
         if request.method == "OPTIONS" and self._origem_permitida(origin):
+            requested = request.headers.get("access-control-request-headers", "")
+            allow_headers = requested or "Content-Type, X-Usuario-Id, x-usuario-id"
             response = Response(status_code=204)
             response.headers["Access-Control-Allow-Origin"] = origin
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-            response.headers["Access-Control-Allow-Headers"] = request.headers.get(
-                "access-control-request-headers", "*"
-            )
+            response.headers["Access-Control-Allow-Headers"] = allow_headers
             response.headers["Access-Control-Max-Age"] = "86400"
             response.headers["Access-Control-Allow-Private-Network"] = "true"
             return response

@@ -212,16 +212,8 @@
   document.addEventListener('conector-status', (e) => {
     if (e.detail?.online) {
       if (painelConectar) painelConectar.hidden = true;
-      if (!tbodyCerts?.children.length || tbodyCerts.querySelector('.page-empty')) {
-        carregarCertificados(false);
-      }
     } else if (painelConectar && (!alertaErro || alertaErro.hidden)) {
       painelConectar.hidden = false;
     }
   });
-
-  if (window.LocalBridge?.isConectorOnline?.()) {
-    if (painelConectar) painelConectar.hidden = true;
-    carregarCertificados(false);
-  }
 })();
