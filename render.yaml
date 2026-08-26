@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: central-fiscal
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: RUNTIME_MODE
+        value: cloud
+      - key: CLOUD_ORIGIN
+        value: https://central-fiscal-l7pj.onrender.com
+      - key: PYTHON_VERSION
+        value: 3.12.0

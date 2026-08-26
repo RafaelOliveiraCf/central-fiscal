@@ -416,8 +416,12 @@
 
 <script>
   function apiFetch(path, options) {
-    if (window.LocalBridge && window.LocalBridge.apiFetch) {
-      return window.LocalBridge.apiFetch(path, options);
+    if (window.__IS_CLOUD__ && window.LocalBridge) {
+      const resolved = window.LocalBridge.url(path);
+      if (resolved.startsWith('http')) {
+        const localPath = resolved.slice(window.LocalBridge.agentUrl().length);
+        return window.LocalBridge.localFetch(localPath, options);
+      }
     }
     return fetch(path, options);
   }
@@ -639,9 +643,35 @@
   btnAtualizarDiagnostico?.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (window.__IS_CLOUD__ && window.LocalBridge) {
+      const btn = btnAtualizarDiagnostico;
+      const labelOriginal = btn?.textContent || 'Atualizar';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Atualizando…';
+      }
+      const respPromise = window.LocalBridge.localFetch('/local/diagnostico/atualizar', { method: 'POST' });
+      respPromise
+        .then((r) => r.json())
+        .then((data) => renderDiagnostico(data))
+        .catch(() => {
+          if (diagnosticoResumoCurto) {
+            diagnosticoResumoCurto.textContent = 'Não foi possível carregar o diagnóstico.';
+          }
+        })
+        .finally(() => {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = labelOriginal;
+          }
+        });
+      return;
+    }
     carregarDiagnostico(true);
   });
+  {% if not is_cloud %}
   carregarDiagnostico();
+  {% endif %}
 
   function atualizarBotoes(status) {
     const executando = status === 'executando';
