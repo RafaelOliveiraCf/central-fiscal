@@ -1,10 +1,11 @@
 @echo off
 chcp 65001 >nul
-title Central Fiscal
+title Central Fiscal - Conector Local
 cd /d "%~dp0"
 
 echo ========================================
-echo   Central Fiscal - Iniciando sistema...
+echo   Central Fiscal - Conector Local
+echo   Porta 8765 (certificados, captura, arquivos)
 echo ========================================
 echo.
 
@@ -55,19 +56,25 @@ if not exist ".env" (
 
 if not exist "data" mkdir data
 
-echo Encerrando instancias anteriores...
+set "RUNTIME_MODE=agent"
+set "AGENT_PORT=8765"
+set "HOST=127.0.0.1"
+set "CLOUD_ORIGIN=https://central-fiscal-l7pj.onrender.com"
+if exist ".env" (
+    for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /i "CLOUD_ORIGIN=" .env 2^>nul`) do set "CLOUD_ORIGIN=%%b"
+)
+
+echo Encerrando instancias anteriores do conector...
 call encerrar_servidor.bat
 timeout /t 1 /nobreak >nul
 
-for /f "delims=" %%p in ('.venv\Scripts\python.exe scripts\print_porta.py') do set PORTA=%%p
-if not defined PORTA set PORTA=8000
-
 echo.
-echo Abrindo navegador em http://127.0.0.1:%PORTA%
-start "" "http://127.0.0.1:%PORTA%"
-
-echo Servidor rodando na porta %PORTA%. Feche esta janela para encerrar.
+echo Conector local: http://127.0.0.1:%AGENT_PORT%
+echo Sistema na nuvem: %CLOUD_ORIGIN%
+echo Mantenha esta janela aberta enquanto usar o site.
 echo.
-".venv\Scripts\python.exe" -m uvicorn app.main:app --host 127.0.0.1 --port %PORTA% --reload
+start "" "%CLOUD_ORIGIN%"
+
+".venv\Scripts\python.exe" -m uvicorn app.main:app --host %HOST% --port %AGENT_PORT%
 
 pause

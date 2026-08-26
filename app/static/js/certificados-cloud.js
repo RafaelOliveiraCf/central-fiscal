@@ -117,6 +117,7 @@
             : `Mostrar todos (${data.total_windows})`;
         }
         window.LocalBridge.esconderBannerConector();
+        window.LocalBridge.verificarConector?.();
       })
       .catch(() => {
         if (painelConectar) painelConectar.hidden = false;
@@ -127,7 +128,7 @@
           `;
         }
         mostrarErro(
-          'Execute iniciar-agente.bat neste PC e clique novamente em Atualizar certificados. '
+          'Execute iniciar.bat neste PC e clique novamente em Atualizar certificados. '
           + 'O Chrome deve exibir um pedido de permissão de rede local — aceite para continuar.',
         );
       })
@@ -143,4 +144,17 @@
     const respPromise = window.LocalBridge.localFetch(path, { method: 'POST' });
     processarResposta(respPromise);
   });
+
+  document.addEventListener('conector-status', (e) => {
+    if (!painelConectar) return;
+    if (e.detail?.online) {
+      painelConectar.hidden = true;
+    } else if (!alertaErro || alertaErro.hidden) {
+      painelConectar.hidden = false;
+    }
+  });
+
+  if (window.LocalBridge?.isConectorOnline?.()) {
+    if (painelConectar) painelConectar.hidden = true;
+  }
 })();

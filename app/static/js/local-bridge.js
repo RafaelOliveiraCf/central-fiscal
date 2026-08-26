@@ -1,5 +1,10 @@
 (function () {
   const DEFAULT_AGENT_URL = 'http://127.0.0.1:8765';
+  const HEALTH_PATH = '/local/health';
+  const MONITOR_INTERVAL_MS = 8000;
+
+  let conectorOnline = false;
+  let monitorTimer = null;
 
   function agentUrl() {
     return (window.__LOCAL_AGENT_URL__ || DEFAULT_AGENT_URL).replace(/\/$/, '');
@@ -44,13 +49,66 @@
   }
 
   function esconderBannerConector() {
-    const banner = document.getElementById('conector-offline-banner');
-    if (banner) banner.hidden = true;
+    const offline = document.getElementById('conector-offline-banner');
+    const online = document.getElementById('conector-online-banner');
+    if (offline) offline.hidden = true;
+    if (online) online.hidden = false;
   }
 
   function mostrarBannerConector() {
-    const banner = document.getElementById('conector-offline-banner');
-    if (banner) banner.hidden = false;
+    const offline = document.getElementById('conector-offline-banner');
+    const online = document.getElementById('conector-online-banner');
+    if (offline) offline.hidden = false;
+    if (online) online.hidden = true;
+  }
+
+  function definirStatusConector(online) {
+    const mudou = conectorOnline !== online;
+    conectorOnline = online;
+    window.__CONECTOR_ONLINE__ = online;
+    if (online) {
+      esconderBannerConector();
+    } else {
+      mostrarBannerConector();
+    }
+    if (mudou) {
+      document.dispatchEvent(
+        new CustomEvent('conector-status', { detail: { online } }),
+      );
+    }
+  }
+
+  async function verificarConector() {
+    if (!window.__IS_CLOUD__) {
+      return false;
+    }
+    try {
+      const resp = await localFetch(HEALTH_PATH, { method: 'GET' });
+      if (!resp.ok) {
+        definirStatusConector(false);
+        return false;
+      }
+      const data = await resp.json().catch(() => ({}));
+      const online = data && data.ok === true;
+      definirStatusConector(online);
+      return online;
+    } catch (_err) {
+      definirStatusConector(false);
+      return false;
+    }
+  }
+
+  function iniciarMonitorConector() {
+    if (!window.__IS_CLOUD__ || monitorTimer) {
+      return;
+    }
+    verificarConector();
+    monitorTimer = window.setInterval(verificarConector, MONITOR_INTERVAL_MS);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        verificarConector();
+      }
+    });
   }
 
   window.LocalBridge = {
@@ -60,5 +118,16 @@
     apiFetch,
     esconderBannerConector,
     mostrarBannerConector,
+    verificarConector,
+    iniciarMonitorConector,
+    isConectorOnline: () => conectorOnline,
   };
+
+  if (window.__IS_CLOUD__) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', iniciarMonitorConector);
+    } else {
+      iniciarMonitorConector();
+    }
+  }
 })();

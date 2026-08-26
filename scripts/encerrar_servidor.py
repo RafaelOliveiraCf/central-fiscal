@@ -10,8 +10,8 @@ import time
 from pathlib import Path
 
 PROJETO = Path(__file__).resolve().parent.parent
-PORTAS_PADRAO = (8000, 8001)
-PORTAS_FALLBACK = tuple(range(8000, 8010))
+PORTAS_PADRAO = (8765, 8000, 8001)
+PORTAS_FALLBACK = (8765,) + tuple(range(8000, 8010))
 
 
 def _pids_por_porta(porta: int) -> set[int]:

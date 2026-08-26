@@ -25,10 +25,14 @@
     </header>
     <main class="main{% block main_class %}{% endblock %}">
       {% if is_cloud %}
+      <div class="alert alert-sucesso page-alert-inline" id="conector-online-banner" role="status" hidden>
+        <strong>Conector local online.</strong>
+        Este PC está conectado ao Central Fiscal na nuvem.
+      </div>
       <div class="alert alert-info page-alert-inline" id="conector-offline-banner" role="status">
         <strong>Conector local offline.</strong>
-        Instale e inicie o agente Central Fiscal neste PC para certificados, captura e relatórios.
-        Execute <code>iniciar-agente.bat</code> no Windows.
+        Execute <code>iniciar.bat</code> neste PC para certificados, captura e relatórios.
+        O site na nuvem detectará o conector automaticamente quando estiver ativo.
       </div>
       {% endif %}
       {% block content %}{% endblock %}
@@ -36,10 +40,10 @@
   </div>
   {% if is_cloud %}
   <script>window.__IS_CLOUD__ = true; window.__LOCAL_AGENT_URL__ = {{ local_agent_url | tojson }};</script>
-  <script src="/static/js/local-bridge.js?v=3"></script>
+  <script src="/static/js/local-bridge.js?v=4"></script>
   {% else %}
   <script>window.__IS_CLOUD__ = false;</script>
-  <script src="/static/js/local-bridge.js?v=3"></script>
+  <script src="/static/js/local-bridge.js?v=4"></script>
   {% endif %}
   {% block scripts %}{% endblock %}
 </body>
