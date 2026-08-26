@@ -7,6 +7,7 @@ from urllib.parse import quote
 from app.config import RUNTIME_MODE
 from app.database import get_db
 from app.models.empresa import Empresa, STATUS_CERTIFICADO_VALIDO, STATUS_SEM_CERTIFICADO
+from app.services.auth.scope import empresas_query, obter_empresa
 from app.services.certificados.display import (
     contar_certificados_vencidos,
     preparar_certificados_exibicao,
@@ -64,12 +65,7 @@ async def listar_empresas(
     erro: str = "",
 ):
     try:
-        empresas = (
-            db.query(Empresa)
-            .filter(Empresa.ativo.is_(True))
-            .order_by(Empresa.razao_social)
-            .all()
-        )
+        empresas = empresas_query(db).order_by(Empresa.razao_social).all()
         contadores = obter_certificados_contador(db)
         contador_opcoes = [
             {"thumbprint": c.thumbprint, "nome": extrair_nome_certificado(c.subject)}
@@ -322,7 +318,7 @@ async def detalhe_empresa(
     msg: str = "",
     erro: str = "",
 ):
-    empresa = db.query(Empresa).filter_by(id=empresa_id, ativo=True).first()
+    empresa = obter_empresa(db, empresa_id)
     if not empresa:
         raise HTTPException(status_code=404, detail="Empresa não encontrada")
 
@@ -372,7 +368,7 @@ async def definir_contador_lote(
 
 @router.post("/empresas/{empresa_id}/atualizar-cadastro")
 async def atualizar_cadastro_empresa(empresa_id: int, db: Session = Depends(get_db)):
-    empresa = db.query(Empresa).filter_by(id=empresa_id, ativo=True).first()
+    empresa = obter_empresa(db, empresa_id)
     if not empresa:
         return RedirectResponse(
             url=f"/empresas?msg={quote('Empresa não encontrada.')}",
@@ -419,7 +415,7 @@ async def atualizar_certificados(
     vincular_certificados_empresas(db, force_refresh=True)
 
     if empresa_id is not None:
-        empresa = db.query(Empresa).filter_by(id=empresa_id, ativo=True).first()
+        empresa = obter_empresa(db, empresa_id)
         if empresa:
             return RedirectResponse(
                 url=f"/empresas/{empresa_id}?msg={quote('Vínculo de certificado atualizado.')}",
@@ -438,7 +434,7 @@ async def pagina_certificados(
     erro: str = "",
 ):
     panambi = obter_configuracao_panambi(db)
-    empresas = db.query(Empresa).filter(Empresa.ativo.is_(True)).order_by(Empresa.razao_social).all()
+    empresas = empresas_query(db).order_by(Empresa.razao_social).all()
 
     if RUNTIME_MODE == "cloud":
         return render_template(

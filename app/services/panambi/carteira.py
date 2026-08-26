@@ -12,6 +12,7 @@ from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
 from app.models.empresa import Empresa, limpar_cnpj
+from app.services.auth.scope import empresas_query
 
 _SUFFIXES = frozenset({"LTDA", "ME", "EIRELI", "EPP", "SA", "S/A", "SS", "CIA", "COMPANHIA"})
 _COLUNAS_CNPJ = ("cnpj", "cnpj/cpf", "cnpj cpf", "documento", "cgc")
@@ -454,7 +455,7 @@ def _candidatos_por_nome(db: Session, razao_social: str) -> list[Empresa]:
     exatos: list[Empresa] = []
     aproximados: list[tuple[float, Empresa]] = []
 
-    for empresa in db.query(Empresa).filter_by(ativo=True).all():
+    for empresa in empresas_query(db).all():
         norm_empresa = normalizar_razao_social(empresa.razao_social)
         if norm_empresa == norm_planilha:
             exatos.append(empresa)
@@ -490,7 +491,7 @@ def _filtrar_por_cnpj_mascarado(
 
 def _buscar_empresa_por_linha(db: Session, linha: LinhaPanambi) -> tuple[Empresa | None, str]:
     if linha.cnpj:
-        empresa = db.query(Empresa).filter_by(cnpj=linha.cnpj, ativo=True).first()
+        empresa = empresas_query(db).filter_by(cnpj=linha.cnpj).first()
         if empresa:
             return empresa, "cnpj"
 

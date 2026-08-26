@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.models.empresa import Empresa, limpar_cnpj
+from app.services.auth.scope import empresas_query
 from app.services.certificados.windows import PAPEL_LABELS, CertificadoInfo
 from app.utils.formatadores import extrair_nome_certificado, formatar_documento
 
@@ -30,7 +31,7 @@ def preparar_certificados_exibicao(
 ) -> list[CertificadoExibicao]:
     empresas_por_cnpj = {
         limpar_cnpj(e.cnpj): e
-        for e in db.query(Empresa).filter(Empresa.ativo.is_(True)).all()
+        for e in empresas_query(db).all()
     }
 
     resultado: list[CertificadoExibicao] = []

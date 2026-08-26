@@ -8,8 +8,8 @@ from typing import Any, TypeVar
 
 from sqlalchemy.orm import Session
 
-from app.models.certificado import CertificadoCache
 from app.models.empresa import Empresa
+from app.services.auth.scope import certificados_cache_query, empresas_query
 from app.services.captura.dist_contador import ContadorNaoAutorizadoError
 from app.services.certificados.mtls import CertificadoMtlsError
 from app.services.certificados.windows import (
@@ -52,7 +52,7 @@ def nome_contador_por_thumbprint(db: Session, thumbprint: str | None) -> str | N
     for cert in obter_certificados_contador(db):
         if cert.thumbprint == thumbprint:
             return extrair_nome_certificado(cert.subject)
-    cache = db.query(CertificadoCache).filter_by(thumbprint=thumbprint).first()
+    cache = certificados_cache_query(db).filter_by(thumbprint=thumbprint).first()
     if cache:
         return extrair_nome_certificado(cache.subject)
     return None
@@ -93,8 +93,8 @@ def definir_contador_empresas(
             return 0, "Certificado selecionado não está marcado como contador."
 
     empresas = (
-        db.query(Empresa)
-        .filter(Empresa.id.in_(empresa_ids), Empresa.ativo.is_(True))
+        empresas_query(db)
+        .filter(Empresa.id.in_(empresa_ids))
         .all()
     )
     if not empresas:

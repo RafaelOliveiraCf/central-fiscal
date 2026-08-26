@@ -7,13 +7,14 @@ from datetime import datetime
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models.captura import CapturaJob, DocumentoFiscal, StatusJob
+from app.models.captura import CapturaEmpresaItem, CapturaJob, DocumentoFiscal, StatusJob
 from app.models.empresa import (
     Empresa,
     STATUS_CERTIFICADO_VALIDO,
     STATUS_SEM_CERTIFICADO,
     StatusCertificado,
 )
+from app.services.auth.scope import empresas_query, ids_empresas_usuario
 from app.services.certificados.windows import obter_certificados_contador
 from app.services.captura.engine import engine
 from app.services.dashboard.empresa_analytics import (
@@ -37,7 +38,7 @@ _LABEL_STATUS_JOB = {
 
 
 def montar_resumo_dashboard(db: Session) -> dict:
-    empresas_ativas = db.query(Empresa).filter(Empresa.ativo.is_(True))
+    empresas_ativas = empresas_query(db)
     total_empresas = empresas_ativas.count()
     vinculados = empresas_ativas.filter(
         Empresa.certificado_status.in_(STATUS_CERTIFICADO_VALIDO)
@@ -58,8 +59,9 @@ def montar_resumo_dashboard(db: Session) -> dict:
     nfe_nacional_liberadas = empresas_nfe_nacional.count() - nfe_nacional_aguardando
 
     ufs = (
-        db.query(Empresa.uf, func.count(Empresa.id))
-        .filter(Empresa.ativo.is_(True), Empresa.uf.isnot(None))
+        empresas_query(db)
+        .filter(Empresa.uf.isnot(None))
+        .with_entities(Empresa.uf, func.count(Empresa.id))
         .group_by(Empresa.uf)
         .order_by(func.count(Empresa.id).desc())
         .limit(6)
@@ -110,6 +112,12 @@ def montar_resumo_dashboard(db: Session) -> dict:
             {"label": "Múltiplos", "total": cert_multiplos, "classe": "kpi-alerta"}
         )
 
+    empresa_ids = ids_empresas_usuario(db)
+    docs_por_tipo_query = db.query(DocumentoFiscal.tipo, func.count(DocumentoFiscal.id))
+    if empresa_ids:
+        docs_por_tipo_query = docs_por_tipo_query.filter(
+            DocumentoFiscal.empresa_id.in_(empresa_ids)
+        )
     docs_por_tipo = [
         {
             "tipo": tipo,
@@ -117,8 +125,7 @@ def montar_resumo_dashboard(db: Session) -> dict:
             "total": qtd,
         }
         for tipo, qtd in (
-            db.query(DocumentoFiscal.tipo, func.count(DocumentoFiscal.id))
-            .group_by(DocumentoFiscal.tipo)
+            docs_por_tipo_query.group_by(DocumentoFiscal.tipo)
             .order_by(func.count(DocumentoFiscal.id).desc())
             .all()
         )
@@ -128,12 +135,18 @@ def montar_resumo_dashboard(db: Session) -> dict:
     contadores = obter_certificados_contador(db)
     nomes_contadores = [extrair_nome_certificado(c.subject) for c in contadores]
 
-    ultimos_jobs = (
-        db.query(CapturaJob)
-        .order_by(CapturaJob.id.desc())
-        .limit(5)
-        .all()
-    )
+    jobs_query = db.query(CapturaJob)
+    if empresa_ids:
+        job_ids_q = (
+            db.query(CapturaEmpresaItem.job_id)
+            .filter(CapturaEmpresaItem.empresa_id.in_(empresa_ids))
+            .distinct()
+        )
+        jobs_query = jobs_query.filter(CapturaJob.id.in_(job_ids_q))
+    else:
+        jobs_query = jobs_query.filter(CapturaJob.id < 0)
+
+    ultimos_jobs = jobs_query.order_by(CapturaJob.id.desc()).limit(5).all()
     jobs_recentes = [
         {
             "id": job.id,

@@ -42,7 +42,10 @@ def init_db():
     Base.metadata.create_all(bind=engine)
     if _is_sqlite:
         _migrate()
+    elif _is_postgres:
+        _migrate_postgres()
     seed_usuario_admin()
+    backfill_usuario_id()
 
 
 def seed_usuario_admin():
@@ -76,6 +79,57 @@ def seed_usuario_admin():
         db.rollback()
     finally:
         db.close()
+
+
+def backfill_usuario_id():
+    """Associa registros legados (sem usuario_id) ao administrador inicial."""
+    from app.models.certificado import CertificadoCache
+    from app.models.configuracao import ConfiguracaoPanambi
+    from app.models.empresa import Empresa
+    from app.models.usuario import Usuario
+    from app.services.auth.passwords import LOGIN_ADMIN_INICIAL
+
+    db = SessionLocal()
+    try:
+        admin = db.query(Usuario).filter_by(login=LOGIN_ADMIN_INICIAL).first()
+        if not admin:
+            return
+        uid = admin.id
+        db.query(Empresa).filter(Empresa.usuario_id.is_(None)).update(
+            {Empresa.usuario_id: uid}, synchronize_session=False
+        )
+        db.query(CertificadoCache).filter(CertificadoCache.usuario_id.is_(None)).update(
+            {CertificadoCache.usuario_id: uid}, synchronize_session=False
+        )
+        db.query(ConfiguracaoPanambi).filter(ConfiguracaoPanambi.usuario_id.is_(None)).update(
+            {ConfiguracaoPanambi.usuario_id: uid}, synchronize_session=False
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
+def _migrate_postgres():
+    """Migrações idempotentes para PostgreSQL (Supabase)."""
+    from sqlalchemy import text
+
+    statements = [
+        "ALTER TABLE empresas ADD COLUMN IF NOT EXISTS usuario_id INTEGER REFERENCES usuarios(id)",
+        "ALTER TABLE certificados_cache ADD COLUMN IF NOT EXISTS usuario_id INTEGER REFERENCES usuarios(id)",
+        "ALTER TABLE configuracao_panambi ADD COLUMN IF NOT EXISTS usuario_id INTEGER REFERENCES usuarios(id)",
+        "CREATE INDEX IF NOT EXISTS ix_empresas_usuario_id ON empresas (usuario_id)",
+        "CREATE INDEX IF NOT EXISTS ix_certificados_cache_usuario_id ON certificados_cache (usuario_id)",
+        "CREATE INDEX IF NOT EXISTS ix_configuracao_panambi_usuario_id ON configuracao_panambi (usuario_id)",
+    ]
+    with engine.connect() as conn:
+        for stmt in statements:
+            try:
+                conn.execute(text(stmt))
+                conn.commit()
+            except Exception:
+                conn.rollback()
 
 
 def _migrate():
@@ -215,3 +269,14 @@ def _migrate():
             conn.commit()
         except Exception:
             conn.rollback()
+
+        for stmt in (
+            "ALTER TABLE empresas ADD COLUMN usuario_id INTEGER REFERENCES usuarios(id)",
+            "ALTER TABLE certificados_cache ADD COLUMN usuario_id INTEGER REFERENCES usuarios(id)",
+            "ALTER TABLE configuracao_panambi ADD COLUMN usuario_id INTEGER REFERENCES usuarios(id)",
+        ):
+            try:
+                conn.execute(text(stmt))
+                conn.commit()
+            except Exception:
+                conn.rollback()

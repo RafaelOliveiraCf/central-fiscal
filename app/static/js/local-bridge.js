@@ -14,6 +14,11 @@
   function localFetch(path, options) {
     const opts = Object.assign({ mode: 'cors', credentials: 'omit' }, options || {});
     opts.targetAddressSpace = 'loopback';
+    const headers = new Headers(opts.headers || {});
+    if (window.__USER_ID__) {
+      headers.set('X-Usuario-Id', String(window.__USER_ID__));
+    }
+    opts.headers = headers;
     return fetch(agentUrl() + path, opts);
   }
 

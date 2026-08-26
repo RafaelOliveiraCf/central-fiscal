@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import DOCUMENTOS_FISCAIS_DIR
 from app.models.captura import DocumentoFiscal, PapelNota, TipoDocumento
 from app.models.empresa import Empresa
+from app.services.auth.scope import empresas_query, ids_empresas_usuario, obter_empresa
 from app.utils.formatadores import label_tipo_documento, formatar_moeda_br
 
 _MESES = (
@@ -155,12 +156,7 @@ def _volume_recebido_documento(doc: DocumentoFiscal, xml: str) -> float:
 
 
 def listar_empresas_dashboard(db: Session) -> list[dict]:
-    empresas = (
-        db.query(Empresa)
-        .filter(Empresa.ativo.is_(True))
-        .order_by(Empresa.razao_social)
-        .all()
-    )
+    empresas = empresas_query(db).order_by(Empresa.razao_social).all()
     return [
         {
             "id": e.id,
@@ -180,15 +176,19 @@ def ranking_faturamento_empresas(
     ano_ref = ano or datetime.now().year
     nomes = {
         e.id: e.razao_social
-        for e in db.query(Empresa).filter(Empresa.ativo.is_(True)).all()
+        for e in empresas_query(db).all()
     }
+    empresa_ids = set(nomes)
     totais: dict[int, dict[str, float | int]] = defaultdict(
         lambda: {"faturamento": 0.0, "notas_emitidas": 0}
     )
 
     documentos = (
         db.query(DocumentoFiscal)
-        .filter(DocumentoFiscal.papel == PapelNota.PRESTADOR.value)
+        .filter(
+            DocumentoFiscal.papel == PapelNota.PRESTADOR.value,
+            DocumentoFiscal.empresa_id.in_(empresa_ids),
+        )
         .all()
     )
 
@@ -232,11 +232,7 @@ def ranking_faturamento_empresas(
 
 
 def analisar_empresa(db: Session, empresa_id: int, ano: int | None = None) -> dict | None:
-    empresa = (
-        db.query(Empresa)
-        .filter(Empresa.id == empresa_id, Empresa.ativo.is_(True))
-        .first()
-    )
+    empresa = obter_empresa(db, empresa_id)
     if not empresa:
         return None
 

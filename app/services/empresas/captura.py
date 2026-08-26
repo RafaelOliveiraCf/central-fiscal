@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.captura import TipoDocumento
 from app.models.empresa import Empresa, STATUS_CERTIFICADO_VALIDO
+from app.services.auth.scope import empresas_query
 from app.services.certificados.windows import obter_certificados_contador
 
 
@@ -64,12 +65,7 @@ def listar_empresas_elegiveis(db: Session) -> list[dict]:
     tem_contador = bool(contadores)
 
     resultado: list[dict] = []
-    empresas = (
-        db.query(Empresa)
-        .filter(Empresa.ativo.is_(True))
-        .order_by(Empresa.razao_social)
-        .all()
-    )
+    empresas = empresas_query(db).order_by(Empresa.razao_social).all()
     for empresa in empresas:
         motivo = motivo_elegibilidade_captura(empresa, db)
         if not motivo:
