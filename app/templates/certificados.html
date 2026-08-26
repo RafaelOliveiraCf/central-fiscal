@@ -4,7 +4,7 @@
 <div class="app-page">
   <header class="dashboard-hero">
     <h1>Certificados digitais</h1>
-    <p class="subtitle">Certificados instalados no Windows — vínculo automático por CNPJ</p>
+    <p class="subtitle">Todos os certificados do Windows — marque até 2 como contador (RS/SC/Panambi)</p>
   </header>
 
   {% if msg %}
@@ -43,9 +43,9 @@
       </form>
       {% endif %}
       {% if mostrar_todos %}
-      <a href="/certificados" class="btn btn-secondary" id="link-cert-todos">Mostrar só vinculados</a>
+      <a href="/certificados?todos=0" class="btn btn-secondary" id="link-cert-todos">Mostrar só vinculados</a>
       {% else %}
-      <a href="/certificados?todos=1" class="btn btn-secondary" id="link-cert-todos">Mostrar todos ({{ total_windows }})</a>
+      <a href="/certificados" class="btn btn-secondary" id="link-cert-todos">Mostrar todos ({{ total_windows }})</a>
       {% endif %}
     </div>
 
@@ -131,8 +131,8 @@
     </div>
     {% else %}
     <div class="page-empty">
-      <p>Nenhum certificado vinculado a empresas cadastradas.</p>
-      <p><a href="/certificados?todos=1">Ver todos os certificados do Windows</a> para marcar os do contador.</p>
+      <p>Nenhum certificado encontrado no Windows.</p>
+      <p>Clique em <strong>Atualizar certificados</strong> após instalar os certificados no repositório do Windows.</p>
     </div>
     {% endif %}
   </section>
@@ -225,7 +225,7 @@
 
 {% block scripts %}
 {% if is_cloud %}
-<script src="/static/js/certificados-cloud.js?v=3"></script>
+<script src="/static/js/certificados-cloud.js?v=4"></script>
 {% endif %}
 {% if contadores or is_cloud %}
 <script>

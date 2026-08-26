@@ -426,14 +426,14 @@ async def atualizar_certificados(
                 status_code=303,
             )
 
-    return RedirectResponse(url="/certificados", status_code=303)
+    return RedirectResponse(url="/certificados?todos=1", status_code=303)
 
 
 @router.get("/certificados", response_class=HTMLResponse)
 async def pagina_certificados(
     request: Request,
     db: Session = Depends(get_db),
-    todos: bool = False,
+    todos: bool = True,
     msg: str = "",
     erro: str = "",
 ):
@@ -488,15 +488,17 @@ async def pagina_certificados(
 async def toggle_marcar_contador(thumbprint: str, db: Session = Depends(get_db)):
     ok, mensagem = marcar_como_contador(db, thumbprint)
     param = "msg" if ok else "erro"
-    destino = "/certificados#panambi" if ok else "/certificados"
-    return RedirectResponse(url=f"{destino}?{param}={quote(mensagem)}", status_code=303)
+    url = f"/certificados?todos=1&{param}={quote(mensagem)}"
+    if ok:
+        url += "#panambi"
+    return RedirectResponse(url=url, status_code=303)
 
 
 @router.post("/certificados/{thumbprint}/desmarcar-contador")
 async def toggle_desmarcar_contador(thumbprint: str, db: Session = Depends(get_db)):
     ok, mensagem = desmarcar_contador(db, thumbprint)
     param = "msg" if ok else "erro"
-    return RedirectResponse(url=f"/certificados?{param}={quote(mensagem)}", status_code=303)
+    return RedirectResponse(url=f"/certificados?todos=1&{param}={quote(mensagem)}", status_code=303)
 
 
 @router.post("/certificados/panambi")

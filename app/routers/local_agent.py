@@ -24,6 +24,8 @@ from app.services.certificados.display import (
 from app.services.certificados.windows import (
     invalidar_cache_certificados,
     listar_certificados,
+    marcar_como_contador,
+    desmarcar_contador,
     obter_certificados_contador,
     vincular_certificados_empresas,
 )
@@ -106,15 +108,31 @@ async def health():
 
 
 @router.get("/certificados")
-async def api_certificados(todos: bool = False, db: Session = Depends(get_db)):
+async def api_certificados(todos: bool = True, db: Session = Depends(get_db)):
     return _montar_payload_certificados(db, todos=todos)
 
 
 @router.post("/certificados/atualizar")
-async def api_atualizar_certificados(db: Session = Depends(get_db)):
+async def api_atualizar_certificados(todos: bool = True, db: Session = Depends(get_db)):
     invalidar_cache_certificados()
     vincular_certificados_empresas(db, force_refresh=True)
-    return _montar_payload_certificados(db)
+    return _montar_payload_certificados(db, todos=todos)
+
+
+@router.post("/certificados/{thumbprint}/marcar-contador")
+async def api_marcar_contador(thumbprint: str, db: Session = Depends(get_db)):
+    ok, mensagem = marcar_como_contador(db, thumbprint)
+    if not ok:
+        raise HTTPException(status_code=400, detail=mensagem)
+    return {"ok": True, "mensagem": mensagem, **_montar_payload_certificados(db, todos=True)}
+
+
+@router.post("/certificados/{thumbprint}/desmarcar-contador")
+async def api_desmarcar_contador(thumbprint: str, db: Session = Depends(get_db)):
+    ok, mensagem = desmarcar_contador(db, thumbprint)
+    if not ok:
+        raise HTTPException(status_code=400, detail=mensagem)
+    return {"ok": True, "mensagem": mensagem, **_montar_payload_certificados(db, todos=True)}
 
 
 @router.get("/captura/elegiveis")

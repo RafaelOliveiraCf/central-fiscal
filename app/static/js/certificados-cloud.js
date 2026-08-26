@@ -1,6 +1,9 @@
 (function () {
   if (!window.__IS_CLOUD__) return;
 
+  const params = new URLSearchParams(window.location.search);
+  const mostrarTodos = params.get('todos') !== '0';
+
   const statsEls = {
     vinculados: document.querySelector('[data-stat="vinculados"]'),
     nao_encontrados: document.querySelector('[data-stat="nao_encontrados"]'),
@@ -22,6 +25,10 @@
     return el.innerHTML;
   }
 
+  function queryTodos() {
+    return mostrarTodos ? '?todos=true' : '?todos=false';
+  }
+
   function mostrarErro(msg) {
     if (!alertaErro) return;
     alertaErro.textContent = msg;
@@ -33,6 +40,22 @@
     if (statsEls.nao_encontrados) statsEls.nao_encontrados.textContent = stats.nao_encontrados ?? 0;
     if (statsEls.vencidos) statsEls.vencidos.textContent = stats.vencidos ?? 0;
     if (statsEls.contadores) statsEls.contadores.textContent = `${(contadores || []).length}/2`;
+  }
+
+  function abrirPanambi() {
+    const modal = document.getElementById('panambi-modal');
+    if (!modal) return;
+    modal.hidden = false;
+    modal.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('modal-open');
+  }
+
+  function acaoContador(thumbprint, marcar) {
+    const path = marcar
+      ? `/local/certificados/${encodeURIComponent(thumbprint)}/marcar-contador`
+      : `/local/certificados/${encodeURIComponent(thumbprint)}/desmarcar-contador`;
+    const respPromise = window.LocalBridge.localFetch(path, { method: 'POST' });
+    processarResposta(respPromise, { abrirPanambiAposMarcar: marcar });
   }
 
   function renderCertificados(certificados) {
@@ -57,23 +80,29 @@
         </td>
         <td class="cell-acoes">
           ${cert.e_contador
-            ? `<form method="post" action="/certificados/${esc(cert.thumbprint)}/desmarcar-contador" class="form-inline">
-                 <button type="submit" class="btn btn-secondary btn-sm">Desmarcar</button>
-               </form>
+            ? `<button type="button" class="btn btn-secondary btn-sm btn-desmarcar-contador" data-thumbprint="${esc(cert.thumbprint)}">Desmarcar</button>
                <button type="button" class="btn btn-secondary btn-sm btn-panambi-open">Panambi</button>`
-            : `<form method="post" action="/certificados/${esc(cert.thumbprint)}/marcar-contador" class="form-inline">
-                 <button type="submit" class="btn btn-secondary btn-sm">Marcar contador</button>
-               </form>`}
+            : `<button type="button" class="btn btn-secondary btn-sm btn-marcar-contador" data-thumbprint="${esc(cert.thumbprint)}">Marcar contador</button>`}
         </td>
       </tr>
     `).join('');
-    document.querySelectorAll('.btn-panambi-open').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const modal = document.getElementById('panambi-modal');
-        if (!modal) return;
-        modal.hidden = false;
-        modal.setAttribute('aria-hidden', 'false');
-        document.body.classList.add('modal-open');
+
+    tbodyCerts.querySelectorAll('.btn-marcar-contador').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        acaoContador(btn.dataset.thumbprint, true);
+      });
+    });
+    tbodyCerts.querySelectorAll('.btn-desmarcar-contador').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        acaoContador(btn.dataset.thumbprint, false);
+      });
+    });
+    tbodyCerts.querySelectorAll('.btn-panambi-open').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        abrirPanambi();
       });
     });
   }
@@ -89,7 +118,29 @@
     `).join('');
   }
 
-  function processarResposta(respPromise) {
+  function aplicarPayload(data, opts) {
+    renderStats(data.stats, data.contadores);
+    renderCertificados(data.certificados || []);
+    renderEmpresas(data.empresas || []);
+    if (tituloLista) {
+      tituloLista.textContent = data.mostrar_todos
+        ? 'Todos os certificados'
+        : 'Certificados vinculados';
+    }
+    if (linkTodos && data.total_windows != null) {
+      linkTodos.textContent = data.mostrar_todos
+        ? 'Mostrar só vinculados'
+        : `Mostrar todos (${data.total_windows})`;
+      linkTodos.href = data.mostrar_todos ? '/certificados?todos=0' : '/certificados';
+    }
+    window.LocalBridge.esconderBannerConector();
+    window.LocalBridge.verificarConector?.();
+    if (opts?.abrirPanambiAposMarcar && data.contadores?.length) {
+      abrirPanambi();
+    }
+  }
+
+  function processarResposta(respPromise, opts) {
     mostrarErro('');
     if (alertaCarregando) alertaCarregando.hidden = false;
     if (painelConectar) painelConectar.hidden = true;
@@ -102,34 +153,20 @@
         }
         return resp.json();
       })
-      .then((data) => {
-        renderStats(data.stats, data.contadores);
-        renderCertificados(data.certificados || []);
-        renderEmpresas(data.empresas || []);
-        if (tituloLista) {
-          tituloLista.textContent = data.mostrar_todos
-            ? 'Todos os certificados'
-            : 'Certificados vinculados';
-        }
-        if (linkTodos && data.total_windows != null) {
-          linkTodos.textContent = data.mostrar_todos
-            ? 'Mostrar só vinculados'
-            : `Mostrar todos (${data.total_windows})`;
-        }
-        window.LocalBridge.esconderBannerConector();
-        window.LocalBridge.verificarConector?.();
-      })
-      .catch(() => {
+      .then((data) => aplicarPayload(data, opts))
+      .catch((err) => {
         if (painelConectar) painelConectar.hidden = false;
         window.LocalBridge.mostrarBannerConector();
-        if (tbodyCerts) {
+        if (tbodyCerts && !tbodyCerts.children.length) {
           tbodyCerts.innerHTML = `
             <tr><td colspan="7" class="page-empty">Não foi possível conectar ao agente local neste PC.</td></tr>
           `;
         }
         mostrarErro(
-          'Execute iniciar.bat neste PC e clique novamente em Atualizar certificados. '
-          + 'O Chrome deve exibir um pedido de permissão de rede local — aceite para continuar.',
+          err?.message && err.message.length < 200
+            ? err.message
+            : 'Execute iniciar.bat neste PC e clique em Atualizar certificados. '
+              + 'O Chrome deve exibir um pedido de permissão de rede local — aceite para continuar.',
         );
       })
       .finally(() => {
@@ -137,24 +174,34 @@
       });
   }
 
+  function carregarCertificados(atualizar) {
+    const path = atualizar
+      ? `/local/certificados/atualizar${queryTodos()}`
+      : `/local/certificados${queryTodos()}`;
+    const respPromise = window.LocalBridge.localFetch(path, {
+      method: atualizar ? 'POST' : 'GET',
+    });
+    processarResposta(respPromise);
+  }
+
   btnAtualizar?.addEventListener('click', (e) => {
     e.preventDefault();
-    // Gesto do usuário: iniciar fetch imediatamente, sem await antes (requisito LNA do Chrome).
-    const path = '/local/certificados/atualizar';
-    const respPromise = window.LocalBridge.localFetch(path, { method: 'POST' });
-    processarResposta(respPromise);
+    carregarCertificados(true);
   });
 
   document.addEventListener('conector-status', (e) => {
-    if (!painelConectar) return;
     if (e.detail?.online) {
-      painelConectar.hidden = true;
-    } else if (!alertaErro || alertaErro.hidden) {
+      if (painelConectar) painelConectar.hidden = true;
+      if (!tbodyCerts?.children.length || tbodyCerts.querySelector('.page-empty')) {
+        carregarCertificados(false);
+      }
+    } else if (painelConectar && (!alertaErro || alertaErro.hidden)) {
       painelConectar.hidden = false;
     }
   });
 
   if (window.LocalBridge?.isConectorOnline?.()) {
     if (painelConectar) painelConectar.hidden = true;
+    carregarCertificados(false);
   }
 })();
