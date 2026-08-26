@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import NFE_NACIONAL_COOLDOWN_SEG
 from app.models.empresa import Empresa
+from app.utils.datetime_utc import ensure_utc, utcnow
 
 
 def empresa_nfe_nacional_liberada(empresa: Empresa) -> bool:
@@ -17,9 +18,10 @@ def empresa_nfe_nacional_liberada(empresa: Empresa) -> bool:
 
 def agendar_bloqueio_consumo_indevido(db: Session, empresa: Empresa) -> None:
     """Registra bloqueio SEFAZ (cStat 656) na rota NFe nacional."""
-    agora = datetime.utcnow()
+    agora = utcnow()
     ate = agora + timedelta(seconds=NFE_NACIONAL_COOLDOWN_SEG)
-    if empresa.nfe_nacional_liberada_em is None or empresa.nfe_nacional_liberada_em < ate:
+    liberada = ensure_utc(empresa.nfe_nacional_liberada_em)
+    if liberada is None or liberada < ate:
         empresa.nfe_nacional_liberada_em = ate
     db.commit()
     db.refresh(empresa)
@@ -37,7 +39,7 @@ def mensagem_aguardando_nfe_nacional(empresa: Empresa) -> str:
 
 
 def _marcar_aguardando_liberacao(db: Session, empresa: Empresa) -> None:
-    agora = datetime.utcnow()
+    agora = utcnow()
     empresa.nfe_nacional_sync_em = agora
     empresa.nfe_nacional_liberada_em = agora + timedelta(seconds=NFE_NACIONAL_COOLDOWN_SEG)
     db.commit()
@@ -58,7 +60,7 @@ def sincronizar_ao_cadastrar(db: Session, empresa: Empresa) -> str:
     ok, detalhe = sincronizar_nsu_cadastro(db, empresa)
     if not ok and "656" in detalhe:
         agendar_bloqueio_consumo_indevido(db, empresa)
-        empresa.nfe_nacional_sync_em = datetime.utcnow()
+        empresa.nfe_nacional_sync_em = utcnow()
         db.commit()
         return (
             f"NSU atualizado; NFe nacional bloqueada pela SEFAZ (consumo indevido). ({detalhe})"

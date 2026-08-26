@@ -6,6 +6,9 @@ from datetime import datetime
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session
+
+from app.utils.datetime_utc import utcnow
 
 from app.models.captura import CapturaEmpresaItem, CapturaJob, DocumentoFiscal, StatusJob
 from app.models.empresa import (
@@ -47,7 +50,7 @@ def montar_resumo_dashboard(db: Session) -> dict:
         Empresa.certificado_status.in_(STATUS_SEM_CERTIFICADO)
     ).count()
 
-    agora = datetime.utcnow()
+    agora = utcnow()
     empresas_nfe_nacional = empresas_ativas.filter(
         Empresa.certificado_thumbprint.isnot(None),
         Empresa.certificado_status.in_(STATUS_CERTIFICADO_VALIDO),

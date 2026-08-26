@@ -16,6 +16,7 @@ from app.services.certificados.windows import (
     CertificadoInfo,
     obter_certificados_contador,
 )
+from app.utils.datetime_utc import ensure_utc, utc_min
 from app.utils.formatadores import extrair_nome_certificado
 
 T = TypeVar("T")
@@ -41,7 +42,10 @@ def listar_contadores_empresa(db: Session, empresa: Empresa) -> list[Certificado
             ordenados.append(pref)
             restantes = [c for c in restantes if c.thumbprint != preferido]
 
-    restantes.sort(key=lambda c: c.valido_ate or datetime.min, reverse=True)
+    restantes.sort(
+        key=lambda c: ensure_utc(c.valido_ate) or utc_min(),
+        reverse=True,
+    )
     ordenados.extend(restantes)
     return ordenados
 

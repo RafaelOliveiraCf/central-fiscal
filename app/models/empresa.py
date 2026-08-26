@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.config import NFE_NACIONAL_COOLDOWN_SEG
 from app.database import Base
+from app.utils.datetime_utc import ensure_utc, utcnow
 
 
 class StatusCertificado(str, Enum):
@@ -190,7 +191,8 @@ class Empresa(Base):
             return False
         if self.nfe_nacional_liberada_em is None:
             return True
-        return datetime.utcnow() >= self.nfe_nacional_liberada_em
+        liberada = ensure_utc(self.nfe_nacional_liberada_em)
+        return liberada is not None and utcnow() >= liberada
 
     @property
     def rota_nacional_label(self) -> str:

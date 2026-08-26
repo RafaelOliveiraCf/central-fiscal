@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.models.certificado import CertificadoCache
 from app.models.empresa import Empresa, StatusCertificado, limpar_cnpj
 from app.services.auth.scope import certificados_cache_query, empresas_query, get_usuario_id
+from app.utils.datetime_utc import ensure_utc, utc_min, utcnow
 
 _CACHE_CERTS: list["CertificadoInfo"] | None = None
 _CACHE_TIMESTAMP: float = 0
@@ -122,14 +123,14 @@ def _listar_via_powershell() -> list[CertificadoInfo]:
         raw = [raw]
 
     certificados: list[CertificadoInfo] = []
-    agora = datetime.now()
+    agora = utcnow()
 
     for item in raw:
         subject = item.get("Subject", "")
         thumbprint = (item.get("Thumbprint") or "").replace(" ", "").upper()
         valido_de = _parse_datetime(item.get("NotBefore"))
         valido_ate = _parse_datetime(item.get("NotAfter"))
-        vencido = bool(valido_ate and valido_ate < agora)
+        vencido = bool(valido_ate and ensure_utc(valido_ate) < agora)
         cnpj_cpf, tipo = _extrair_cnpj_cpf(subject)
 
         if not thumbprint:
@@ -207,7 +208,7 @@ def sincronizar_certificados(db: Session, force_refresh: bool = False) -> list[C
             cache.valido_de = cert.valido_de
             cache.valido_ate = cert.valido_ate
             cache.vencido = cert.vencido
-            cache.atualizado_em = datetime.utcnow()
+            cache.atualizado_em = utcnow()
         else:
             db.add(
                 CertificadoCache(
@@ -292,7 +293,10 @@ def _aplicar_vinculo_empresa(
 
     if len(lista) > 1:
         validos = [c for c in lista if not c.vencido]
-        escolhido = max(validos or lista, key=lambda c: c.valido_ate or datetime.min)
+        escolhido = max(
+            validos or lista,
+            key=lambda c: ensure_utc(c.valido_ate) or utc_min(),
+        )
         empresa.certificado_thumbprint = escolhido.thumbprint
         empresa.certificado_validade = escolhido.valido_ate
         empresa.certificado_status = (
@@ -394,4 +398,4 @@ def obter_certificado_contador(db: Session) -> CertificadoInfo | None:
     contadores = obter_certificados_contador(db)
     if not contadores:
         return None
-    return max(contadores, key=lambda c: c.valido_ate or datetime.min)
+    return max(contadores, key=lambda c: ensure_utc(c.valido_ate) or utc_min())

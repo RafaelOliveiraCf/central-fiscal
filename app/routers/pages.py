@@ -322,19 +322,25 @@ async def detalhe_empresa(
     if not empresa:
         raise HTTPException(status_code=404, detail="Empresa não encontrada")
 
-    contadores = obter_certificados_contador(db)
-    contador_opcoes = [
-        {"thumbprint": c.thumbprint, "nome": extrair_nome_certificado(c.subject)}
-        for c in contadores
-    ]
+    try:
+        contadores = obter_certificados_contador(db)
+        contador_opcoes = [
+            {"thumbprint": c.thumbprint, "nome": extrair_nome_certificado(c.subject)}
+            for c in contadores
+        ]
+        contador_label = rotulo_contador_empresa(db, empresa)
+    except Exception as exc:
+        contador_opcoes = []
+        contador_label = "—"
+        erro = erro or f"Não foi possível carregar certificados do contador: {exc}"
 
-    return templates.TemplateResponse(
+    return render_template(
+        request,
         "empresas/detalhe.html",
         {
-            "request": request,
             "empresa": empresa,
             "contador_opcoes": contador_opcoes,
-            "contador_label": rotulo_contador_empresa(db, empresa),
+            "contador_label": contador_label,
             "msg": msg,
             "erro": erro,
         },
