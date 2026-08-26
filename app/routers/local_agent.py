@@ -15,6 +15,7 @@ from app.config import DOCUMENTOS_FISCAIS_DIR
 from app.database import SessionLocal, get_db
 from app.models.captura import CapturaJob
 from app.models.empresa import Empresa
+from app.services.auth.scope import empresas_query
 from app.services.captura.engine import engine
 from app.services.captura.job_form import iniciar_captura_de_form
 from app.services.certificados.display import (
@@ -66,9 +67,7 @@ def _montar_payload_certificados(db: Session, todos: bool = False) -> dict:
     certificados = preparar_certificados_exibicao(certs, db, mostrar_todos=todos)
     contadores = obter_certificados_contador(db)
     panambi = obter_configuracao_panambi(db)
-    empresas = (
-        db.query(Empresa).filter(Empresa.ativo.is_(True)).order_by(Empresa.razao_social).all()
-    )
+    empresas = empresas_query(db).order_by(Empresa.razao_social).all()
     return {
         "stats": stats,
         "certificados": [_serializar_certificado(c) for c in certificados],

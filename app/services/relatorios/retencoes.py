@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.config import DOCUMENTOS_FISCAIS_DIR
 from app.models.captura import DocumentoFiscal
 from app.models.empresa import Empresa, formatar_cnpj
+from app.services.auth.scope import empresas_query, obter_empresa
 from app.services.dashboard.empresa_analytics import (
     _ano_documento,
     _extrair_retencoes,
@@ -82,14 +83,18 @@ def coletar_linhas_retencoes(
     if competencia and not competencia_ref:
         raise ValueError("Competência inválida. Use o formato MM/AAAA.")
 
-    empresas = {
-        e.id: e
-        for e in db.query(Empresa).filter(Empresa.ativo.is_(True)).all()
-    }
+    empresas = {e.id: e for e in empresas_query(db).all()}
+    empresa_ids = list(empresas)
 
     query = db.query(DocumentoFiscal)
     if empresa_id is not None:
+        if empresa_id not in empresas:
+            raise ValueError("Empresa não encontrada.")
         query = query.filter(DocumentoFiscal.empresa_id == empresa_id)
+    elif empresa_ids:
+        query = query.filter(DocumentoFiscal.empresa_id.in_(empresa_ids))
+    else:
+        return []
     documentos = query.order_by(
         DocumentoFiscal.empresa_id,
         DocumentoFiscal.competencia,
@@ -283,7 +288,7 @@ def _nome_arquivo(
 ) -> str:
     partes = ["retencoes"]
     if empresa_id:
-        emp = db.query(Empresa).filter(Empresa.id == empresa_id).first()
+        emp = obter_empresa(db, empresa_id, ativo=None)
         if emp:
             sufixo = re.sub(r"\W+", "_", emp.razao_social[:20]).strip("_").lower()
             if sufixo:

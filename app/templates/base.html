@@ -46,11 +46,15 @@
     </main>
   </div>
   {% if is_cloud %}
-  <script>window.__IS_CLOUD__ = true; window.__LOCAL_AGENT_URL__ = {{ local_agent_url | tojson }};</script>
-  <script src="/static/js/local-bridge.js?v=5"></script>
+  <script>
+    window.__IS_CLOUD__ = true;
+    window.__LOCAL_AGENT_URL__ = {{ local_agent_url | tojson }};
+    {% if request.session.get('user_id') %}window.__USER_ID__ = {{ request.session.get('user_id') | tojson }};{% endif %}
+  </script>
+  <script src="/static/js/local-bridge.js?v=7"></script>
   {% else %}
   <script>window.__IS_CLOUD__ = false;</script>
-  <script src="/static/js/local-bridge.js?v=5"></script>
+  <script src="/static/js/local-bridge.js?v=7"></script>
   {% endif %}
   {% block scripts %}{% endblock %}
 </body>

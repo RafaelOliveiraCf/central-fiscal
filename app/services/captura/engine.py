@@ -22,6 +22,7 @@ from app.models.captura import (
     TipoDocumento,
 )
 from app.models.empresa import STATUS_CERTIFICADO_VALIDO, Empresa
+from app.services.auth.scope import empresas_query, obter_empresa
 from app.services.captura import (
     cte_nacional,
     nfce_sc_contador,
@@ -208,7 +209,7 @@ class CapturaEngine:
             if ativo:
                 raise ValueError("Já existe uma captura em andamento. Pause ou cancele antes de iniciar outra.")
 
-            query = db.query(Empresa).filter(Empresa.ativo.is_(True))
+            query = empresas_query(db)
             if empresa_ids:
                 query = query.filter(Empresa.id.in_(empresa_ids))
             empresas = query.order_by(Empresa.razao_social).all()
@@ -365,9 +366,9 @@ class CapturaEngine:
 
         empresas_map = {
             e.id: e
-            for e in db.query(Empresa).filter(
-                Empresa.id.in_([i.empresa_id for i in job.itens])
-            ).all()
+            for e in empresas_query(db, ativo=None)
+            .filter(Empresa.id.in_([i.empresa_id for i in job.itens]))
+            .all()
         }
         metricas = self._metricas_itens(job.itens)
 
@@ -534,7 +535,7 @@ class CapturaEngine:
         try:
             item = db.query(CapturaEmpresaItem).filter_by(id=item_id).first()
             job = db.query(CapturaJob).filter_by(id=job_id).first()
-            empresa = db.query(Empresa).filter_by(id=item.empresa_id).first() if item else None
+            empresa = obter_empresa(db, item.empresa_id, ativo=None) if item else None
             if not item or not job or not empresa:
                 return
 

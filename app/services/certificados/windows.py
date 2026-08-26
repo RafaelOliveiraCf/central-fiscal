@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.models.certificado import CertificadoCache
 from app.models.empresa import Empresa, StatusCertificado, limpar_cnpj
+from app.services.auth.scope import certificados_cache_query, empresas_query, get_usuario_id
 
 _CACHE_CERTS: list["CertificadoInfo"] | None = None
 _CACHE_TIMESTAMP: float = 0
@@ -37,6 +38,18 @@ PAPEL_LABELS = {
     "pessoa_fisica": "Pessoa física",
     "outro": "Outro",
 }
+
+_SUBJECT_MAX_LEN = 500
+_TIPO_MAX_LEN = 20
+
+
+def _sanitizar_subject(subject: str) -> str:
+    texto = (subject or "").encode("utf-8", errors="replace").decode("utf-8")
+    return texto[:_SUBJECT_MAX_LEN]
+
+
+def _sanitizar_tipo(tipo: str) -> str:
+    return (tipo or "outro")[:_TIPO_MAX_LEN]
 
 MAX_CERTIFICADOS_CONTADOR = 2
 
@@ -173,7 +186,8 @@ def invalidar_cache_certificados():
 
 def sincronizar_certificados(db: Session, force_refresh: bool = False) -> list[CertificadoInfo]:
     certs = listar_certificados(force_refresh=force_refresh)
-    caches = {c.thumbprint: c for c in db.query(CertificadoCache).all()}
+    uid = get_usuario_id()
+    caches = {c.thumbprint: c for c in certificados_cache_query(db).all()}
 
     for cert in certs:
         cache = caches.get(cert.thumbprint)
@@ -186,9 +200,9 @@ def sincronizar_certificados(db: Session, force_refresh: bool = False) -> list[C
         cert.e_contador = e_contador
 
         if cache:
-            cache.subject = cert.subject
+            cache.subject = _sanitizar_subject(cert.subject)
             cache.cnpj_cpf = cert.cnpj_cpf
-            cache.tipo = cert.tipo
+            cache.tipo = _sanitizar_tipo(cert.tipo)
             cache.papel = cert.papel
             cache.valido_de = cert.valido_de
             cache.valido_ate = cert.valido_ate
@@ -197,10 +211,11 @@ def sincronizar_certificados(db: Session, force_refresh: bool = False) -> list[C
         else:
             db.add(
                 CertificadoCache(
+                    usuario_id=uid,
                     thumbprint=cert.thumbprint,
-                    subject=cert.subject,
+                    subject=_sanitizar_subject(cert.subject),
                     cnpj_cpf=cert.cnpj_cpf,
-                    tipo=cert.tipo,
+                    tipo=_sanitizar_tipo(cert.tipo),
                     papel=cert.papel,
                     e_contador=False,
                     valido_de=cert.valido_de,
@@ -209,19 +224,26 @@ def sincronizar_certificados(db: Session, force_refresh: bool = False) -> list[C
                 )
             )
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return certs
 
 
 def marcar_como_contador(db: Session, thumbprint: str) -> tuple[bool, str]:
-    cache = db.query(CertificadoCache).filter_by(thumbprint=thumbprint).first()
+    cache = certificados_cache_query(db).filter_by(thumbprint=thumbprint).first()
+    if not cache:
+        sincronizar_certificados(db, force_refresh=True)
+        cache = certificados_cache_query(db).filter_by(thumbprint=thumbprint).first()
     if not cache:
         return False, "Certificado não encontrado."
 
     if cache.e_contador:
         return True, "Certificado já está marcado como contador."
 
-    total_contadores = db.query(CertificadoCache).filter_by(e_contador=True).count()
+    total_contadores = certificados_cache_query(db).filter_by(e_contador=True).count()
     if total_contadores >= MAX_CERTIFICADOS_CONTADOR:
         return False, f"Máximo de {MAX_CERTIFICADOS_CONTADOR} certificados de contador permitidos."
 
@@ -233,7 +255,7 @@ def marcar_como_contador(db: Session, thumbprint: str) -> tuple[bool, str]:
 
 
 def desmarcar_contador(db: Session, thumbprint: str) -> tuple[bool, str]:
-    cache = db.query(CertificadoCache).filter_by(thumbprint=thumbprint).first()
+    cache = certificados_cache_query(db).filter_by(thumbprint=thumbprint).first()
     if not cache:
         return False, "Certificado não encontrado."
 
@@ -313,7 +335,7 @@ def _cache_para_cert_info(cache: CertificadoCache) -> CertificadoInfo:
 
 def _buscar_certs_cnpj_cache(db: Session, cnpj: str) -> list[CertificadoInfo]:
     caches = (
-        db.query(CertificadoCache)
+        certificados_cache_query(db)
         .filter_by(cnpj_cpf=cnpj, tipo="cnpj")
         .all()
     )
@@ -327,7 +349,7 @@ def vincular_certificado_empresa(
 ) -> None:
     """Vincula certificado de uma única empresa — usa cache local, sem varrer tudo."""
     cnpj = limpar_cnpj(empresa.cnpj)
-    cache_vazio = db.query(CertificadoCache).count() == 0
+    cache_vazio = certificados_cache_query(db).count() == 0
 
     if force_refresh or cache_vazio:
         sincronizar_certificados(db, force_refresh=force_refresh)
@@ -347,7 +369,7 @@ def vincular_certificados_empresas(db: Session, force_refresh: bool = False) -> 
 
     stats = {"vinculados": 0, "nao_encontrados": 0, "vencidos": 0, "multiplos": 0}
 
-    empresas = db.query(Empresa).filter(Empresa.ativo.is_(True)).all()
+    empresas = empresas_query(db).all()
     for empresa in empresas:
         cnpj = limpar_cnpj(empresa.cnpj)
         lista = certs_por_cnpj.get(cnpj, [])
@@ -360,7 +382,7 @@ def vincular_certificados_empresas(db: Session, force_refresh: bool = False) -> 
 def obter_certificados_contador(db: Session) -> list[CertificadoInfo]:
     """Certificados marcados como contador — usa cache local (não depende de varredura Windows)."""
     caches = (
-        db.query(CertificadoCache)
+        certificados_cache_query(db)
         .filter_by(e_contador=True)
         .order_by(CertificadoCache.subject)
         .all()

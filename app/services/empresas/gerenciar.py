@@ -3,6 +3,7 @@
 from sqlalchemy.orm import Session
 
 from app.models.empresa import Empresa
+from app.services.auth.scope import empresas_query, obter_empresa
 
 
 def excluir_empresas(db: Session, empresa_ids: list[int]) -> int:
@@ -12,8 +13,8 @@ def excluir_empresas(db: Session, empresa_ids: list[int]) -> int:
 
     ids_unicos = list({int(i) for i in empresa_ids if i})
     removidas = (
-        db.query(Empresa)
-        .filter(Empresa.id.in_(ids_unicos), Empresa.ativo.is_(True))
+        empresas_query(db)
+        .filter(Empresa.id.in_(ids_unicos))
         .update({Empresa.ativo: False}, synchronize_session=False)
     )
     db.commit()
@@ -21,7 +22,7 @@ def excluir_empresas(db: Session, empresa_ids: list[int]) -> int:
 
 
 def excluir_empresa(db: Session, empresa_id: int) -> bool:
-    empresa = db.query(Empresa).filter_by(id=empresa_id, ativo=True).first()
+    empresa = obter_empresa(db, empresa_id)
     if not empresa:
         return False
     empresa.ativo = False

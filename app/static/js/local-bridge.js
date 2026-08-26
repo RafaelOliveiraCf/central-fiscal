@@ -14,7 +14,19 @@
   function localFetch(path, options) {
     const opts = Object.assign({ mode: 'cors', credentials: 'omit' }, options || {});
     opts.targetAddressSpace = 'loopback';
-    return fetch(agentUrl() + path, opts);
+    const headers = new Headers(opts.headers || {});
+    let urlPath = path;
+    if (window.__USER_ID__) {
+      const uid = String(window.__USER_ID__);
+      headers.set('X-Usuario-Id', uid);
+      const method = (opts.method || 'GET').toUpperCase();
+      if (method === 'GET' || method === 'HEAD') {
+        const sep = urlPath.includes('?') ? '&' : '?';
+        urlPath = urlPath + sep + 'x-usuario-id=' + encodeURIComponent(uid);
+      }
+    }
+    opts.headers = headers;
+    return fetch(agentUrl() + urlPath, opts);
   }
 
   function url(path) {

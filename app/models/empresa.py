@@ -4,8 +4,8 @@ import re
 from datetime import datetime
 from enum import Enum
 
-from sqlalchemy import DateTime, String, Text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.config import NFE_NACIONAL_COOLDOWN_SEG
 from app.database import Base
@@ -42,9 +42,13 @@ def formatar_cnpj(cnpj: str) -> str:
 
 class Empresa(Base):
     __tablename__ = "empresas"
+    __table_args__ = (UniqueConstraint("usuario_id", "cnpj", name="uq_empresas_usuario_cnpj"),)
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    cnpj: Mapped[str] = mapped_column(String(14), unique=True, index=True)
+    usuario_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id"), index=True, nullable=True
+    )
+    cnpj: Mapped[str] = mapped_column(String(14), index=True)
     razao_social: Mapped[str] = mapped_column(String(255))
     nome_fantasia: Mapped[str | None] = mapped_column(String(255), nullable=True)
     logradouro: Mapped[str | None] = mapped_column(String(255), nullable=True)

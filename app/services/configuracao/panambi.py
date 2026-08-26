@@ -15,6 +15,7 @@ from app.config import (
     NFSE_PANAMBI_USERNAME,
 )
 from app.models.configuracao import ConfiguracaoPanambi
+from app.services.auth.scope import configuracao_panambi_usuario, get_usuario_id
 
 
 @dataclass
@@ -28,7 +29,7 @@ class CredenciaisPanambi:
 
 
 def _registro(db: Session) -> ConfiguracaoPanambi | None:
-    return db.query(ConfiguracaoPanambi).filter_by(id=1).first()
+    return configuracao_panambi_usuario(db)
 
 
 def obter_configuracao_panambi(db: Session) -> ConfiguracaoPanambi | None:
@@ -73,7 +74,10 @@ def salvar_credenciais_panambi(
 ) -> None:
     reg = _registro(db)
     if not reg:
-        reg = ConfiguracaoPanambi(id=1)
+        uid = get_usuario_id()
+        if uid is None:
+            raise ValueError("Usuário não identificado para salvar credenciais Panambi.")
+        reg = ConfiguracaoPanambi(usuario_id=uid)
         db.add(reg)
     reg.username = (username or "").strip()
     senha = (password or "").strip()

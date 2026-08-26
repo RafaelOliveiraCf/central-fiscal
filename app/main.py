@@ -14,6 +14,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from app.config import CLOUD_ORIGIN, RUNTIME_MODE, SECRET_KEY, SESSION_MAX_AGE
 from app.database import SessionLocal, init_db
 from app.middleware.auth import RequireAuthMiddleware
+from app.middleware.usuario_context import UsuarioContextMiddleware
 from app.routers import auth, captura, dashboard, local_agent, pages, relatorios, sistema
 
 
@@ -86,6 +87,7 @@ class AgentCorsMiddleware(BaseHTTPMiddleware):
 if RUNTIME_MODE == "cloud":
     app.add_middleware(LnaPermissionsMiddleware)
     app.add_middleware(RequireAuthMiddleware)
+    app.add_middleware(UsuarioContextMiddleware)
     app.add_middleware(
         SessionMiddleware,
         secret_key=SECRET_KEY,
@@ -97,7 +99,7 @@ if RUNTIME_MODE == "cloud":
     app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
 if RUNTIME_MODE == "agent":
-    app.add_middleware(AgentCorsMiddleware)
+    app.add_middleware(UsuarioContextMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=r"https://.*\.onrender\.com",
@@ -110,6 +112,8 @@ if RUNTIME_MODE == "agent":
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # Por último = roda primeiro: OPTIONS com Private Network Access antes do CORSMiddleware.
+    app.add_middleware(AgentCorsMiddleware)
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 

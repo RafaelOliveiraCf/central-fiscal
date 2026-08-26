@@ -17,6 +17,7 @@ from app.config import (
 )
 from app.models.captura import TipoDocumento
 from app.models.empresa import Empresa, STATUS_CERTIFICADO_VALIDO, StatusCertificado
+from app.services.auth.scope import empresas_query
 from app.services.certificados.windows import listar_certificados, obter_certificados_contador
 from app.services.configuracao.panambi import panambi_configurado
 from app.services.empresas.captura import (
@@ -234,9 +235,7 @@ def obter_diagnostico(db: Session) -> ResultadoDiagnostico:
             ),
         )
 
-    empresas_ativas = (
-        db.query(Empresa).filter(Empresa.ativo.is_(True)).order_by(Empresa.razao_social).all()
-    )
+    empresas_ativas = empresas_query(db).order_by(Empresa.razao_social).all()
     elegiveis = [e for e in empresas_ativas if empresa_elegivel_captura(e, db)]
     contadores = obter_certificados_contador(db)
 
@@ -383,8 +382,8 @@ def validar_inicio_captura(
         return erros, avisos
 
     empresas = (
-        db.query(Empresa)
-        .filter(Empresa.ativo.is_(True), Empresa.id.in_(empresa_ids))
+        empresas_query(db)
+        .filter(Empresa.id.in_(empresa_ids))
         .order_by(Empresa.razao_social)
         .all()
     )

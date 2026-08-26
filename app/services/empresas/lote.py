@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import CNPJ_LOTE_INTERVALO, CNPJ_LOTE_RETRY_INTERVALO, CNPJ_LOTE_RETRY_PASSOS
 from app.models.empresa import Empresa, formatar_cnpj, limpar_cnpj
+from app.services.auth.scope import empresas_query, get_usuario_id
 from app.services.certificados.windows import vincular_certificado_empresa
 from app.services.cnpj.consulta import (
     CnpjConsultaError,
@@ -158,7 +159,13 @@ async def salvar_empresa_por_cnpj(
     except CnpjConsultaError as e:
         return None, "erro", str(e)
 
-    existente = db.query(Empresa).filter_by(cnpj=cnpj_limpo).first()
+    uid = get_usuario_id()
+
+    existente = (
+        empresas_query(db, ativo=None).filter(Empresa.cnpj == cnpj_limpo).first()
+        if uid is not None
+        else db.query(Empresa).filter_by(cnpj=cnpj_limpo).first()
+    )
     if existente and existente.ativo and not atualizar_existente:
         return existente, "existente", "Já cadastrada"
 
@@ -172,7 +179,7 @@ async def salvar_empresa_por_cnpj(
         status = "reativada" if not existente.ativo else "atualizada"
         empresa.ativo = True
     else:
-        empresa = Empresa(cnpj=cnpj_limpo)
+        empresa = Empresa(cnpj=cnpj_limpo, usuario_id=uid)
         db.add(empresa)
         status = "criada"
 
@@ -182,7 +189,11 @@ async def salvar_empresa_por_cnpj(
         db.commit()
     except IntegrityError:
         db.rollback()
-        empresa = db.query(Empresa).filter_by(cnpj=cnpj_limpo).first()
+        empresa = (
+            empresas_query(db, ativo=None).filter(Empresa.cnpj == cnpj_limpo).first()
+            if uid is not None
+            else db.query(Empresa).filter_by(cnpj=cnpj_limpo).first()
+        )
         if empresa:
             return empresa, "existente", "Já cadastrada"
         return None, "erro", "Erro ao salvar no banco de dados"
@@ -459,12 +470,7 @@ async def atualizar_cadastro_todas_empresas(
     intervalo_segundos: float = 1.5,
 ) -> ResultadoAtualizacaoCadastro:
     """Reconsulta CNPJ na API e atualiza todas as empresas ativas."""
-    empresas = (
-        db.query(Empresa)
-        .filter(Empresa.ativo.is_(True))
-        .order_by(Empresa.razao_social)
-        .all()
-    )
+    empresas = empresas_query(db).order_by(Empresa.razao_social).all()
     providers = listar_providers_habilitados()
     intervalo = intervalo_segundos if intervalo_segundos is not None else CNPJ_LOTE_INTERVALO
 
