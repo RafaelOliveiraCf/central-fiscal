@@ -21,6 +21,29 @@ Guia completo de instalação para a equipe: **[DISTRIBUICAO.md](DISTRIBUICAO.md
 
 Na primeira execução, o script cria o ambiente virtual, instala dependências e copia `.env.example` para `.env`.
 
+### Modo nuvem + agente local (escritório)
+
+O site roda em **https://central-fiscal-l7pj.onrender.com**; certificados e captura usam o **conector local** na porta `8765`.
+
+**Instalação única (início automático com o Windows):**
+
+1. Clone o repositório no PC do escritório
+2. Dê duplo clique em **`instalar-agente.bat`**
+3. Escolha SQLite local ou Supabase compartilhado (mesmo banco da nuvem)
+4. Pronto — o agente sobe ao ligar o PC (tarefa `CentralFiscalAgent`)
+
+Comandos:
+
+```bat
+instalar-agente.bat                              REM Instalação completa (recomendado)
+.venv\Scripts\python.exe scripts\instalar_agente.py status
+.venv\Scripts\python.exe scripts\instalar_agente.py uninstall
+```
+
+Para uso manual (janela visível, abre o site): **`iniciar.bat`**.
+
+Log do serviço em segundo plano: `data/agente-servico.log`.
+
 ### Verificar instalação (CLI)
 
 ```bat
