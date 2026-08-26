@@ -11,7 +11,6 @@
   const tbodyEmpresas = document.getElementById('empresas-vinculo-tbody');
   const tituloLista = document.getElementById('certificados-titulo-lista');
   const btnAtualizar = document.getElementById('btn-atualizar-certificados');
-  const btnConectar = document.getElementById('btn-conectar-local');
   const painelConectar = document.getElementById('painel-conectar-local');
   const linkTodos = document.getElementById('link-cert-todos');
   const alertaCarregando = document.getElementById('cert-cloud-loading');
@@ -90,66 +89,58 @@
     `).join('');
   }
 
-  async function carregarCertificados(atualizar) {
+  function processarResposta(respPromise) {
     mostrarErro('');
     if (alertaCarregando) alertaCarregando.hidden = false;
     if (painelConectar) painelConectar.hidden = true;
 
-    try {
-      const todos = new URLSearchParams(window.location.search).get('todos') === '1';
-      const path = atualizar
-        ? '/local/certificados/atualizar'
-        : `/local/certificados${todos ? '?todos=1' : ''}`;
-      const resp = await window.LocalBridge.localFetchComPermissao(
-        path,
-        atualizar ? { method: 'POST' } : undefined,
-      );
-      if (!resp.ok) throw new Error('Falha ao consultar conector local');
-      const data = await resp.json();
-      renderStats(data.stats, data.contadores);
-      renderCertificados(data.certificados || []);
-      renderEmpresas(data.empresas || []);
-      if (tituloLista) {
-        tituloLista.textContent = data.mostrar_todos
-          ? 'Todos os certificados'
-          : 'Certificados vinculados';
-      }
-      if (linkTodos && data.total_windows != null) {
-        linkTodos.textContent = data.mostrar_todos
-          ? 'Mostrar só vinculados'
-          : `Mostrar todos (${data.total_windows})`;
-      }
-      window.LocalBridge.atualizarBannerConector();
-    } catch (err) {
-      if (painelConectar) painelConectar.hidden = false;
-      if (tbodyCerts) {
-        tbodyCerts.innerHTML = `
-          <tr><td colspan="7" class="page-empty">Aguardando conexão com o conector local neste PC.</td></tr>
-        `;
-      }
-      if (err && err.code === 'LNA_DENIED') {
-        mostrarErro(err.message);
-      } else {
+    respPromise
+      .then(async (resp) => {
+        if (!resp.ok) {
+          const detalhe = await resp.text().catch(() => '');
+          throw new Error(detalhe || 'Falha ao consultar conector local');
+        }
+        return resp.json();
+      })
+      .then((data) => {
+        renderStats(data.stats, data.contadores);
+        renderCertificados(data.certificados || []);
+        renderEmpresas(data.empresas || []);
+        if (tituloLista) {
+          tituloLista.textContent = data.mostrar_todos
+            ? 'Todos os certificados'
+            : 'Certificados vinculados';
+        }
+        if (linkTodos && data.total_windows != null) {
+          linkTodos.textContent = data.mostrar_todos
+            ? 'Mostrar só vinculados'
+            : `Mostrar todos (${data.total_windows})`;
+        }
+        window.LocalBridge.esconderBannerConector();
+      })
+      .catch(() => {
+        if (painelConectar) painelConectar.hidden = false;
+        window.LocalBridge.mostrarBannerConector();
+        if (tbodyCerts) {
+          tbodyCerts.innerHTML = `
+            <tr><td colspan="7" class="page-empty">Não foi possível conectar ao agente local neste PC.</td></tr>
+          `;
+        }
         mostrarErro(
-          'Não foi possível conectar ao agente local. Execute iniciar-agente.bat neste PC e clique em "Permitir acesso ao computador". O Chrome deve solicitar permissão de rede local.',
+          'Execute iniciar-agente.bat neste PC e clique novamente em Atualizar certificados. '
+          + 'O Chrome deve exibir um pedido de permissão de rede local — aceite para continuar.',
         );
-      }
-    } finally {
-      if (alertaCarregando) alertaCarregando.hidden = true;
-    }
+      })
+      .finally(() => {
+        if (alertaCarregando) alertaCarregando.hidden = true;
+      });
   }
-
-  async function conectarLocal() {
-    await carregarCertificados(false);
-  }
-
-  btnConectar?.addEventListener('click', (e) => {
-    e.preventDefault();
-    conectarLocal();
-  });
 
   btnAtualizar?.addEventListener('click', (e) => {
     e.preventDefault();
-    carregarCertificados(true);
+    // Gesto do usuário: iniciar fetch imediatamente, sem await antes (requisito LNA do Chrome).
+    const path = '/local/certificados/atualizar';
+    const respPromise = window.LocalBridge.localFetch(path, { method: 'POST' });
+    processarResposta(respPromise);
   });
 })();

@@ -36,8 +36,7 @@
   <section class="dashboard-panel">
     <div class="page-toolbar">
       {% if is_cloud %}
-      <button type="button" class="btn btn-primary" id="btn-conectar-local">Permitir acesso ao computador</button>
-      <button type="button" class="btn btn-secondary" id="btn-atualizar-certificados">Atualizar certificados</button>
+      <button type="button" class="btn btn-primary" id="btn-atualizar-certificados">Atualizar certificados</button>
       {% else %}
       <form method="post" action="/certificados/atualizar">
         <button type="submit" class="btn btn-primary">Atualizar certificados</button>
@@ -72,7 +71,7 @@
     <div class="alert alert-info page-alert-inline" id="painel-conectar-local">
       <strong>Conector local necessário.</strong>
       Execute <code>iniciar-agente.bat</code> neste PC e clique em
-      <strong>Permitir acesso ao computador</strong>. O Chrome exibirá um pedido de permissão de rede local.
+      <strong>Atualizar certificados</strong>. O Chrome exibirá um pedido de permissão de rede local.
     </div>
     <div class="alert alert-erro page-alert-inline" id="cert-cloud-erro" hidden></div>
     {% endif %}
@@ -226,7 +225,7 @@
 
 {% block scripts %}
 {% if is_cloud %}
-<script src="/static/js/certificados-cloud.js?v=2"></script>
+<script src="/static/js/certificados-cloud.js?v=3"></script>
 {% endif %}
 {% if contadores or is_cloud %}
 <script>
