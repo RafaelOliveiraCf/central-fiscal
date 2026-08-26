@@ -100,7 +100,6 @@ if RUNTIME_MODE == "cloud":
 
 if RUNTIME_MODE == "agent":
     app.add_middleware(UsuarioContextMiddleware)
-    app.add_middleware(AgentCorsMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=r"https://.*\.onrender\.com",
@@ -113,6 +112,8 @@ if RUNTIME_MODE == "agent":
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # Por último = roda primeiro: OPTIONS com Private Network Access antes do CORSMiddleware.
+    app.add_middleware(AgentCorsMiddleware)
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 

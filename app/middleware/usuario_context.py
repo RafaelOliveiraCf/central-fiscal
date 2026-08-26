@@ -28,6 +28,8 @@ class UsuarioContextMiddleware(BaseHTTPMiddleware):
             elif path.startswith("/local"):
                 header = request.headers.get("x-usuario-id", "").strip()
                 if not header.isdigit():
+                    header = request.query_params.get("x-usuario-id", "").strip()
+                if not header.isdigit():
                     return JSONResponse(
                         status_code=401,
                         content={

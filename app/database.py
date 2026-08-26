@@ -122,6 +122,7 @@ def _migrate_postgres():
         "CREATE INDEX IF NOT EXISTS ix_empresas_usuario_id ON empresas (usuario_id)",
         "CREATE INDEX IF NOT EXISTS ix_certificados_cache_usuario_id ON certificados_cache (usuario_id)",
         "CREATE INDEX IF NOT EXISTS ix_configuracao_panambi_usuario_id ON configuracao_panambi (usuario_id)",
+        "ALTER TABLE certificados_cache ALTER COLUMN tipo TYPE VARCHAR(20)",
     ]
     with engine.connect() as conn:
         for stmt in statements:

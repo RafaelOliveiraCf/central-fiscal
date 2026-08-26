@@ -39,6 +39,18 @@ PAPEL_LABELS = {
     "outro": "Outro",
 }
 
+_SUBJECT_MAX_LEN = 500
+_TIPO_MAX_LEN = 20
+
+
+def _sanitizar_subject(subject: str) -> str:
+    texto = (subject or "").encode("utf-8", errors="replace").decode("utf-8")
+    return texto[:_SUBJECT_MAX_LEN]
+
+
+def _sanitizar_tipo(tipo: str) -> str:
+    return (tipo or "outro")[:_TIPO_MAX_LEN]
+
 MAX_CERTIFICADOS_CONTADOR = 2
 
 
@@ -188,9 +200,9 @@ def sincronizar_certificados(db: Session, force_refresh: bool = False) -> list[C
         cert.e_contador = e_contador
 
         if cache:
-            cache.subject = cert.subject
+            cache.subject = _sanitizar_subject(cert.subject)
             cache.cnpj_cpf = cert.cnpj_cpf
-            cache.tipo = cert.tipo
+            cache.tipo = _sanitizar_tipo(cert.tipo)
             cache.papel = cert.papel
             cache.valido_de = cert.valido_de
             cache.valido_ate = cert.valido_ate
@@ -201,9 +213,9 @@ def sincronizar_certificados(db: Session, force_refresh: bool = False) -> list[C
                 CertificadoCache(
                     usuario_id=uid,
                     thumbprint=cert.thumbprint,
-                    subject=cert.subject,
+                    subject=_sanitizar_subject(cert.subject),
                     cnpj_cpf=cert.cnpj_cpf,
-                    tipo=cert.tipo,
+                    tipo=_sanitizar_tipo(cert.tipo),
                     papel=cert.papel,
                     e_contador=False,
                     valido_de=cert.valido_de,
@@ -212,7 +224,11 @@ def sincronizar_certificados(db: Session, force_refresh: bool = False) -> list[C
                 )
             )
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return certs
 
 

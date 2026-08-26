@@ -149,7 +149,16 @@
       .then(async (resp) => {
         if (!resp.ok) {
           const detalhe = await resp.text().catch(() => '');
-          throw new Error(detalhe || 'Falha ao consultar conector local');
+          let mensagem = detalhe || 'Falha ao consultar conector local';
+          try {
+            const json = JSON.parse(detalhe);
+            if (json.detail) {
+              mensagem = typeof json.detail === 'string' ? json.detail : JSON.stringify(json.detail);
+            }
+          } catch (_e) {
+            /* mantém texto bruto */
+          }
+          throw new Error(mensagem.length > 200 ? mensagem.slice(0, 200) + '…' : mensagem);
         }
         return resp.json();
       })
@@ -163,7 +172,7 @@
           `;
         }
         mostrarErro(
-          err?.message && err.message.length < 200
+          err?.message && err.message !== 'Failed to fetch'
             ? err.message
             : 'Execute iniciar.bat neste PC e clique em Atualizar certificados. '
               + 'O Chrome deve exibir um pedido de permissão de rede local — aceite para continuar.',
