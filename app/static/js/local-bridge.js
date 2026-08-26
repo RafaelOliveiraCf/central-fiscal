@@ -5,10 +5,53 @@
     return (window.__LOCAL_AGENT_URL__ || DEFAULT_AGENT_URL).replace(/\/$/, '');
   }
 
+  async function solicitarPermissaoLoopback() {
+    if (!window.__IS_CLOUD__ || !navigator.permissions) {
+      return { ok: true, via: 'skip' };
+    }
+
+    const nomes = ['loopback-network', 'local-network'];
+    for (const nome of nomes) {
+      try {
+        const status = await navigator.permissions.query({ name: nome });
+        if (status.state === 'granted') {
+          return { ok: true, via: nome, state: 'granted' };
+        }
+        if (status.state === 'denied') {
+          return { ok: false, via: nome, state: 'denied' };
+        }
+        if (typeof navigator.permissions.request === 'function') {
+          const pedido = await navigator.permissions.request({ name: nome });
+          if (pedido.state === 'granted') {
+            return { ok: true, via: nome, state: 'granted' };
+          }
+          if (pedido.state === 'denied') {
+            return { ok: false, via: nome, state: 'denied' };
+          }
+        }
+      } catch (_err) {
+        /* Permissão não suportada neste Chrome — o prompt pode aparecer no fetch. */
+      }
+    }
+    return { ok: true, via: 'fetch' };
+  }
+
   function localFetch(path, options) {
-    const opts = Object.assign({}, options || {});
+    const opts = Object.assign({ mode: 'cors', credentials: 'omit' }, options || {});
     opts.targetAddressSpace = 'loopback';
     return fetch(agentUrl() + path, opts);
+  }
+
+  async function localFetchComPermissao(path, options) {
+    const permissao = await solicitarPermissaoLoopback();
+    if (!permissao.ok) {
+      const erro = new Error(
+        'Permissão de rede local negada. No Chrome, clique no ícone de cadeado na barra de endereço e permita acesso à rede local.',
+      );
+      erro.code = 'LNA_DENIED';
+      throw erro;
+    }
+    return localFetch(path, options);
   }
 
   function url(path) {
@@ -34,14 +77,14 @@
     const resolved = url(path);
     if (resolved.startsWith('http')) {
       const localPath = resolved.slice(agentUrl().length);
-      return localFetch(localPath, options);
+      return localFetchComPermissao(localPath, options);
     }
     return fetch(resolved, options);
   }
 
   async function conectorDisponivel() {
     try {
-      const resp = await localFetch('/local/health');
+      const resp = await localFetchComPermissao('/local/health');
       return resp.ok;
     } catch (_err) {
       return false;
@@ -59,11 +102,11 @@
   window.LocalBridge = {
     agentUrl,
     localFetch,
+    localFetchComPermissao,
+    solicitarPermissaoLoopback,
     url,
     apiFetch,
     conectorDisponivel,
     atualizarBannerConector,
   };
-
-  document.addEventListener('DOMContentLoaded', atualizarBannerConector);
 })();

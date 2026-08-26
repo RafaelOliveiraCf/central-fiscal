@@ -36,7 +36,8 @@
   <section class="dashboard-panel">
     <div class="page-toolbar">
       {% if is_cloud %}
-      <button type="button" class="btn btn-primary" id="btn-atualizar-certificados">Atualizar certificados</button>
+      <button type="button" class="btn btn-primary" id="btn-conectar-local">Permitir acesso ao computador</button>
+      <button type="button" class="btn btn-secondary" id="btn-atualizar-certificados">Atualizar certificados</button>
       {% else %}
       <form method="post" action="/certificados/atualizar">
         <button type="submit" class="btn btn-primary">Atualizar certificados</button>
@@ -67,11 +68,19 @@
   </section>
 
   <section class="dashboard-panel">
-    <h2 id="certificados-titulo-lista">{% if mostrar_todos %}Todos os certificados{% else %}Certificados vinculados{% endif %}</h2>
-    {% if cloud_loading %}
-    <div class="alert alert-info page-alert-inline" id="cert-cloud-loading">Consultando certificados no conector local…</div>
+    {% if is_cloud %}
+    <div class="alert alert-info page-alert-inline" id="painel-conectar-local">
+      <strong>Conector local necessário.</strong>
+      Execute <code>iniciar-agente.bat</code> neste PC e clique em
+      <strong>Permitir acesso ao computador</strong>. O Chrome exibirá um pedido de permissão de rede local.
+    </div>
+    <div class="alert alert-erro page-alert-inline" id="cert-cloud-erro" hidden></div>
     {% endif %}
-    {% if certificados or cloud_loading %}
+    <h2 id="certificados-titulo-lista">{% if mostrar_todos %}Todos os certificados{% else %}Certificados vinculados{% endif %}</h2>
+    {% if is_cloud %}
+    <div class="alert alert-info page-alert-inline" id="cert-cloud-loading" hidden>Consultando certificados no conector local…</div>
+    {% endif %}
+    {% if certificados or is_cloud %}
     <div class="table-wrap table-wrap-inset">
       <table class="dashboard-table">
         <thead>
@@ -86,7 +95,7 @@
           </tr>
         </thead>
         <tbody id="certificados-tbody">
-          {% if not cloud_loading %}
+          {% if not is_cloud %}
           {% for cert in certificados %}
           <tr>
             <td class="cell-ellipsis" title="{{ cert.nome }}">
@@ -141,7 +150,7 @@
           </tr>
         </thead>
         <tbody id="empresas-vinculo-tbody">
-          {% if not cloud_loading %}
+          {% if not is_cloud %}
           {% for empresa in empresas %}
           <tr>
             <td>{{ empresa.razao_social }}</td>
@@ -217,7 +226,7 @@
 
 {% block scripts %}
 {% if is_cloud %}
-<script src="/static/js/certificados-cloud.js"></script>
+<script src="/static/js/certificados-cloud.js?v=2"></script>
 {% endif %}
 {% if contadores or is_cloud %}
 <script>

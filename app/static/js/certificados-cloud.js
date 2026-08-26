@@ -11,13 +11,22 @@
   const tbodyEmpresas = document.getElementById('empresas-vinculo-tbody');
   const tituloLista = document.getElementById('certificados-titulo-lista');
   const btnAtualizar = document.getElementById('btn-atualizar-certificados');
+  const btnConectar = document.getElementById('btn-conectar-local');
+  const painelConectar = document.getElementById('painel-conectar-local');
   const linkTodos = document.getElementById('link-cert-todos');
   const alertaCarregando = document.getElementById('cert-cloud-loading');
+  const alertaErro = document.getElementById('cert-cloud-erro');
 
   function esc(text) {
     const el = document.createElement('span');
     el.textContent = text == null ? '' : String(text);
     return el.innerHTML;
+  }
+
+  function mostrarErro(msg) {
+    if (!alertaErro) return;
+    alertaErro.textContent = msg;
+    alertaErro.hidden = !msg;
   }
 
   function renderStats(stats, contadores) {
@@ -82,13 +91,16 @@
   }
 
   async function carregarCertificados(atualizar) {
+    mostrarErro('');
     if (alertaCarregando) alertaCarregando.hidden = false;
+    if (painelConectar) painelConectar.hidden = true;
+
     try {
       const todos = new URLSearchParams(window.location.search).get('todos') === '1';
       const path = atualizar
         ? '/local/certificados/atualizar'
         : `/local/certificados${todos ? '?todos=1' : ''}`;
-      const resp = await window.LocalBridge.localFetch(
+      const resp = await window.LocalBridge.localFetchComPermissao(
         path,
         atualizar ? { method: 'POST' } : undefined,
       );
@@ -107,23 +119,37 @@
           ? 'Mostrar só vinculados'
           : `Mostrar todos (${data.total_windows})`;
       }
-    } catch (_err) {
+      window.LocalBridge.atualizarBannerConector();
+    } catch (err) {
+      if (painelConectar) painelConectar.hidden = false;
       if (tbodyCerts) {
         tbodyCerts.innerHTML = `
-          <tr><td colspan="7" class="page-empty">
-            Conector local indisponível. Instale e inicie o agente Central Fiscal neste PC.
-          </td></tr>
+          <tr><td colspan="7" class="page-empty">Aguardando conexão com o conector local neste PC.</td></tr>
         `;
+      }
+      if (err && err.code === 'LNA_DENIED') {
+        mostrarErro(err.message);
+      } else {
+        mostrarErro(
+          'Não foi possível conectar ao agente local. Execute iniciar-agente.bat neste PC e clique em "Permitir acesso ao computador". O Chrome deve solicitar permissão de rede local.',
+        );
       }
     } finally {
       if (alertaCarregando) alertaCarregando.hidden = true;
     }
   }
 
+  async function conectarLocal() {
+    await carregarCertificados(false);
+  }
+
+  btnConectar?.addEventListener('click', (e) => {
+    e.preventDefault();
+    conectarLocal();
+  });
+
   btnAtualizar?.addEventListener('click', (e) => {
     e.preventDefault();
     carregarCertificados(true);
   });
-
-  carregarCertificados(false);
 })();

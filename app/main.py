@@ -4,6 +4,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+
 from app.config import CLOUD_ORIGIN, RUNTIME_MODE
 from app.database import SessionLocal, init_db
 from app.routers import captura, dashboard, local_agent, pages, relatorios, sistema
@@ -29,10 +32,27 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+class LnaPermissionsMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        if RUNTIME_MODE == "cloud":
+            response.headers["Permissions-Policy"] = "local-network=*, loopback-network=*"
+        return response
+
+
+if RUNTIME_MODE == "cloud":
+    app.add_middleware(LnaPermissionsMiddleware)
+
 if RUNTIME_MODE == "agent":
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[CLOUD_ORIGIN, "http://localhost:8000", "http://127.0.0.1:8000"],
+        allow_origin_regex=r"https://.*\.onrender\.com",
+        allow_origins=[
+            CLOUD_ORIGIN,
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+        ],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
