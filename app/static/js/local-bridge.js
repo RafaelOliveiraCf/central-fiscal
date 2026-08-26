@@ -16,8 +16,11 @@
     opts.targetAddressSpace = 'loopback';
     const headers = new Headers(opts.headers || {});
     let urlPath = path;
-    if (window.__USER_ID__) {
-      const uid = String(window.__USER_ID__);
+    const uid = window.__USER_ID__ != null ? String(window.__USER_ID__) : '';
+    if (!uid && path !== HEALTH_PATH) {
+      return Promise.reject(new Error('Sessão sem usuário. Faça login novamente no site na nuvem.'));
+    }
+    if (uid) {
       headers.set('X-Usuario-Id', uid);
       const method = (opts.method || 'GET').toUpperCase();
       if (method === 'GET' || method === 'HEAD') {
