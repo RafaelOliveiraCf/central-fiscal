@@ -6,12 +6,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.sessions import SessionMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from app.config import CLOUD_ORIGIN, RUNTIME_MODE
+from app.config import CLOUD_ORIGIN, RUNTIME_MODE, SECRET_KEY, SESSION_MAX_AGE
 from app.database import SessionLocal, init_db
-from app.routers import captura, dashboard, local_agent, pages, relatorios, sistema
+from app.middleware.auth import RequireAuthMiddleware
+from app.routers import auth, captura, dashboard, local_agent, pages, relatorios, sistema
 from app.services.captura.engine import engine
 
 
@@ -81,6 +84,16 @@ class AgentCorsMiddleware(BaseHTTPMiddleware):
 
 if RUNTIME_MODE == "cloud":
     app.add_middleware(LnaPermissionsMiddleware)
+    app.add_middleware(RequireAuthMiddleware)
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=SECRET_KEY,
+        session_cookie="cf_session",
+        max_age=SESSION_MAX_AGE,
+        same_site="lax",
+        https_only=True,
+    )
+    app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
 if RUNTIME_MODE == "agent":
     app.add_middleware(AgentCorsMiddleware)
@@ -98,6 +111,9 @@ if RUNTIME_MODE == "agent":
     )
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
+if RUNTIME_MODE == "cloud":
+    app.include_router(auth.router)
 
 if RUNTIME_MODE in ("full", "cloud"):
     app.include_router(pages.router)

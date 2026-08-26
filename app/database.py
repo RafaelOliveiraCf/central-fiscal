@@ -3,15 +3,18 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config import DATABASE_URL
 
+_is_sqlite = DATABASE_URL.startswith("sqlite")
+_is_postgres = DATABASE_URL.startswith("postgresql")
+
 _connect_args: dict = {}
-if DATABASE_URL.startswith("sqlite"):
+if _is_sqlite:
     _connect_args["check_same_thread"] = False
 
-engine = create_engine(
-    DATABASE_URL,
-    connect_args=_connect_args,
-    echo=False,
-)
+_engine_kwargs: dict = {"connect_args": _connect_args, "echo": False}
+if _is_postgres:
+    _engine_kwargs.update(pool_pre_ping=True, pool_size=5, max_overflow=10)
+
+engine = create_engine(DATABASE_URL, **_engine_kwargs)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -29,14 +32,51 @@ def get_db():
 
 
 def init_db():
-    from app.models import captura, certificado, configuracao, empresa  # noqa: F401
+    from app.models import captura, certificado, configuracao, empresa, usuario  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
-    _migrate()
+    if _is_sqlite:
+        _migrate()
+    seed_usuario_admin()
+
+
+def seed_usuario_admin():
+    """Garante usuário administrador inicial no banco compartilhado (nuvem)."""
+    from app.config import RUNTIME_MODE
+    from app.models.usuario import Usuario
+    from app.services.auth.passwords import (
+        LOGIN_ADMIN_INICIAL,
+        SENHA_ADMIN_INICIAL,
+        hash_senha,
+    )
+
+    if RUNTIME_MODE not in ("cloud", "agent", "full"):
+        return
+
+    db = SessionLocal()
+    try:
+        if db.query(Usuario).filter_by(login=LOGIN_ADMIN_INICIAL).first():
+            return
+        db.add(
+            Usuario(
+                login=LOGIN_ADMIN_INICIAL,
+                nome="Rafael",
+                senha_hash=hash_senha(SENHA_ADMIN_INICIAL),
+                admin=True,
+                ativo=True,
+            )
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
 
 
 def _migrate():
-    """Migrações leves para bancos já existentes."""
+    """Migrações leves para bancos SQLite já existentes."""
+    if not _is_sqlite:
+        return
     from sqlalchemy import text
 
     with engine.connect() as conn:

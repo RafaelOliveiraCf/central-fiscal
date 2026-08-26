@@ -51,7 +51,7 @@ if errorlevel 1 (
 
 if not exist ".env" (
     if exist ".env.example" copy .env.example .env >nul
-    echo Arquivo .env criado. Configure as chaves das APIs de CNPJ se necessario.
+    echo Arquivo .env criado. Configure DATABASE_URL (Supabase) e APIs de CNPJ se necessario.
 )
 
 if not exist "data" mkdir data

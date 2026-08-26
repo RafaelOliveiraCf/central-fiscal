@@ -20,7 +20,14 @@
           <a href="/captura" class="topnav-tab {% if '/captura' in request.url.path %}active{% endif %}">Notas Fiscais</a>
           <a href="/relatorios" class="topnav-tab {% if '/relatorios' in request.url.path %}active{% endif %}">Relatórios</a>
         </nav>
-        <div class="topbar-end" aria-hidden="true"></div>
+        <div class="topbar-end">
+          {% if is_cloud and request.session.get('user_nome') %}
+          <span class="topbar-user">{{ request.session.get('user_nome') }}</span>
+          <form method="post" action="/auth/logout" class="form-inline topbar-logout">
+            <button type="submit" class="btn btn-secondary btn-sm">Sair</button>
+          </form>
+          {% endif %}
+        </div>
       </div>
     </header>
     <main class="main{% block main_class %}{% endblock %}">

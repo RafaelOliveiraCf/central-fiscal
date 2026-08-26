@@ -85,8 +85,18 @@ a:hover { text-decoration: underline; }
 
 .topbar-end {
   justify-self: end;
-  width: 1px;
-  min-height: 1px;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+
+.topbar-user {
+  color: #cbd5e1;
+  font-size: .875rem;
+}
+
+.topbar-logout {
+  margin: 0;
 }
 
 .topnav-tab {

@@ -23,6 +23,9 @@ AGENT_HOST = os.getenv("AGENT_HOST", "127.0.0.1")
 AGENT_PORT = int(os.getenv("AGENT_PORT", "8765"))
 LOCAL_AGENT_URL = os.getenv("LOCAL_AGENT_URL", f"http://{AGENT_HOST}:{AGENT_PORT}").rstrip("/")
 
+SECRET_KEY = os.getenv("SECRET_KEY", "altere-esta-chave-em-producao-central-fiscal")
+SESSION_MAX_AGE = int(os.getenv("SESSION_MAX_AGE", str(60 * 60 * 24 * 7)))  # 7 dias
+
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8000"))
 
