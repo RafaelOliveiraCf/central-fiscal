@@ -14,16 +14,35 @@ DATA_DIR.mkdir(exist_ok=True)
 DOCUMENTOS_FISCAIS_DIR = BASE_DIR / "Documentos Fiscais"
 DOCUMENTOS_FISCAIS_DIR.mkdir(exist_ok=True)
 
-_raw_database_url = os.getenv("DATABASE_URL", f"sqlite:///{DATA_DIR / 'central_fiscal.db'}")
-DATABASE_URL = normalize_database_url(
-    _raw_database_url,
-    pooler_region=os.getenv("SUPABASE_POOLER_REGION", "us-east-1"),
-    pooler_port=int(os.getenv("SUPABASE_POOLER_PORT", "6543")),
-)
-
 RUNTIME_MODE = os.getenv("RUNTIME_MODE", "full").strip().lower()
 if RUNTIME_MODE not in ("full", "cloud", "agent"):
     RUNTIME_MODE = "full"
+
+
+def _resolve_database_url() -> str:
+    sqlite_url = f"sqlite:///{DATA_DIR / 'central_fiscal.db'}"
+    explicit = os.getenv("DATABASE_URL", "").strip()
+    use_local = os.getenv("AGENT_USE_LOCAL_DB", "").strip().lower() in ("1", "true", "yes")
+
+    if RUNTIME_MODE == "agent":
+        if use_local or not explicit:
+            return sqlite_url
+        return normalize_database_url(
+            explicit,
+            pooler_region=os.getenv("SUPABASE_POOLER_REGION", "us-east-1"),
+            pooler_port=int(os.getenv("SUPABASE_POOLER_PORT", "6543")),
+        )
+
+    if explicit:
+        return normalize_database_url(
+            explicit,
+            pooler_region=os.getenv("SUPABASE_POOLER_REGION", "us-east-1"),
+            pooler_port=int(os.getenv("SUPABASE_POOLER_PORT", "6543")),
+        )
+    return sqlite_url
+
+
+DATABASE_URL = _resolve_database_url()
 
 CLOUD_ORIGIN = os.getenv("CLOUD_ORIGIN", "https://central-fiscal.onrender.com").rstrip("/")
 AGENT_HOST = os.getenv("AGENT_HOST", "127.0.0.1")

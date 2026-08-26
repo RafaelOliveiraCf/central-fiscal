@@ -11,6 +11,8 @@ if str(ROOT) not in sys.path:
 
 
 def main() -> int:
+    runtime = os.getenv("RUNTIME_MODE", "full").strip().lower()
+
     try:
         import sqlalchemy
     except ImportError as exc:
@@ -35,12 +37,16 @@ def main() -> int:
         return 1
 
     try:
-        from app.main import app  # noqa: F401
+        if runtime == "agent":
+            from app.routers import local_agent  # noqa: F401
+            from app.main import app  # noqa: F401
+        else:
+            from app.main import app  # noqa: F401
     except Exception as exc:
         print(f"ERRO ao importar o sistema: {exc}")
         return 1
 
-    print(f"Dependências OK (SQLAlchemy {sqlalchemy.__version__})")
+    print(f"Dependências OK (SQLAlchemy {sqlalchemy.__version__}, modo={runtime})")
     return 0
 
 

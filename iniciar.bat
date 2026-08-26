@@ -1,11 +1,18 @@
 @echo off
+setlocal EnableExtensions
 chcp 65001 >nul
 title Central Fiscal - Conector Local
 cd /d "%~dp0"
 
+REM === Modo conector: definir ANTES de qualquer script Python ===
+set "RUNTIME_MODE=agent"
+set "AGENT_PORT=8765"
+set "HOST=127.0.0.1"
+set "CLOUD_ORIGIN=https://central-fiscal-l7pj.onrender.com"
+
 echo ========================================
 echo   Central Fiscal - Conector Local
-echo   Porta 8765 (certificados, captura, arquivos)
+echo   Porta %AGENT_PORT% (certificados, captura, arquivos)
 echo ========================================
 echo.
 
@@ -18,6 +25,7 @@ if not errorlevel 1 (
 
 %PYCMD% scripts\check_python.py
 if errorlevel 1 (
+    echo.
     pause
     exit /b 1
 )
@@ -34,7 +42,7 @@ if not exist ".venv\Scripts\python.exe" (
 
 echo Instalando dependencias...
 ".venv\Scripts\python.exe" -m pip install -q --upgrade pip
-".venv\Scripts\python.exe" -m pip install -q -r requirements.txt
+".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 (
     echo.
     echo ERRO: Falha ao instalar dependencias.
@@ -51,17 +59,16 @@ if errorlevel 1 (
 
 if not exist ".env" (
     if exist ".env.example" copy .env.example .env >nul
-    echo Arquivo .env criado. Configure DATABASE_URL (Supabase) e APIs de CNPJ se necessario.
+    echo Arquivo .env criado. Ajuste DATABASE_URL se for usar Supabase compartilhado.
 )
 
 if not exist "data" mkdir data
 
-set "RUNTIME_MODE=agent"
-set "AGENT_PORT=8765"
-set "HOST=127.0.0.1"
-set "CLOUD_ORIGIN=https://central-fiscal-l7pj.onrender.com"
+REM Le CLOUD_ORIGIN do .env sem sobrescrever RUNTIME_MODE
 if exist ".env" (
-    for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /i "CLOUD_ORIGIN=" .env 2^>nul`) do set "CLOUD_ORIGIN=%%b"
+    for /f "usebackq eol=# tokens=1,* delims==" %%a in (`findstr /b /i "CLOUD_ORIGIN=" .env 2^>nul`) do (
+        set "CLOUD_ORIGIN=%%b"
+    )
 )
 
 echo Encerrando instancias anteriores do conector...
@@ -71,10 +78,18 @@ timeout /t 1 /nobreak >nul
 echo.
 echo Conector local: http://127.0.0.1:%AGENT_PORT%
 echo Sistema na nuvem: %CLOUD_ORIGIN%
-echo Mantenha esta janela aberta enquanto usar o site.
 echo.
 start "" "%CLOUD_ORIGIN%"
 
-".venv\Scripts\python.exe" -m uvicorn app.main:app --host %HOST% --port %AGENT_PORT%
+".venv\Scripts\python.exe" scripts\start_agent.py
+set "EXITCODE=%ERRORLEVEL%"
+
+if not "%EXITCODE%"=="0" (
+    echo.
+    echo O conector nao iniciou. Veja a mensagem de erro acima.
+    pause
+    exit /b %EXITCODE%
+)
 
 pause
+endlocal

@@ -16,7 +16,7 @@ if _is_postgres:
         pool_pre_ping=True,
         pool_size=5,
         max_overflow=10,
-        connect_args={"sslmode": "require"},
+        connect_args={"sslmode": "require", "connect_timeout": 15},
     )
 
 engine = create_engine(DATABASE_URL, **_engine_kwargs)
@@ -55,7 +55,7 @@ def seed_usuario_admin():
         hash_senha,
     )
 
-    if RUNTIME_MODE not in ("cloud", "agent", "full"):
+    if RUNTIME_MODE != "cloud":
         return
 
     db = SessionLocal()

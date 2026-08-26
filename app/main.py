@@ -15,13 +15,14 @@ from app.config import CLOUD_ORIGIN, RUNTIME_MODE, SECRET_KEY, SESSION_MAX_AGE
 from app.database import SessionLocal, init_db
 from app.middleware.auth import RequireAuthMiddleware
 from app.routers import auth, captura, dashboard, local_agent, pages, relatorios, sistema
-from app.services.captura.engine import engine
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
     if RUNTIME_MODE in ("full", "agent"):
+        from app.services.captura.engine import engine
+
         db = SessionLocal()
         try:
             engine.finalizar_jobs_orfaos(db)
