@@ -823,14 +823,30 @@
   conectarSSE(true);
   renderStatus({{ status_inicial | tojson }});
   {% elif is_cloud %}
-  apiFetch('/captura/status').then((r) => r.json()).then((data) => {
-    if (data && data.job) {
-      renderStatus(data);
-      if (['executando', 'pausado'].includes(data.job.status)) {
-        conectarSSE(true);
+  function iniciarCapturaCloud() {
+    carregarDiagnostico(false);
+    apiFetch('/captura/status').then((r) => r.json()).then((data) => {
+      if (data && data.job) {
+        renderStatus(data);
+        if (['executando', 'pausado'].includes(data.job.status)) {
+          conectarSSE(true);
+        }
       }
+    }).catch(() => {});
+  }
+  document.addEventListener('conector-status', (e) => {
+    if (e.detail?.online) iniciarCapturaCloud();
+  });
+  if (window.LocalBridge?.isConectorOnline?.()) {
+    iniciarCapturaCloud();
+  } else if (painelDiagnostico) {
+    painelDiagnostico.hidden = false;
+    if (diagnosticoResumoCurto) {
+      diagnosticoResumoCurto.textContent = 'Execute iniciar.bat neste PC para capturar notas.';
     }
-  }).catch(() => {});
+    diagnosticoPronto = false;
+    atualizarBotaoIniciar();
+  }
   {% endif %}
 </script>
 {% endblock %}
