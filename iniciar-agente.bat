@@ -1,3 +1,3 @@
 @echo off
-REM Compatibilidade — use iniciar.bat (conector local para o site na nuvem).
+cd /d "%~dp0"
 call "%~dp0iniciar.bat"

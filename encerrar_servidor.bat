@@ -1,6 +1,17 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" exit /b 0
+title Central Fiscal - Encerrar Conector
+
+echo Encerrando conector local...
+
+if not exist ".venv\Scripts\python.exe" (
+    echo Nenhum ambiente virtual encontrado.
+    goto fim
+)
+
 ".venv\Scripts\python.exe" scripts\encerrar_servidor.py
-exit /b %ERRORLEVEL%
+
+:fim
+echo.
+echo Pressione qualquer tecla para fechar...
+pause >nul
