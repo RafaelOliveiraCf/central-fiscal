@@ -415,6 +415,20 @@
 </style>
 
 <script>
+  function apiFetch(path, options) {
+    if (window.LocalBridge && window.LocalBridge.apiFetch) {
+      return window.LocalBridge.apiFetch(path, options);
+    }
+    return fetch(path, options);
+  }
+
+  function apiUrl(path) {
+    if (window.LocalBridge && window.LocalBridge.url) {
+      return window.LocalBridge.url(path);
+    }
+    return path;
+  }
+
   const form = document.getElementById('form-captura');
   const painel = document.getElementById('painel-progresso');
   const painelDiagnostico = document.getElementById('painel-diagnostico');
@@ -451,7 +465,7 @@
     if (pollTimer) return;
     pollTimer = setInterval(async () => {
       try {
-        const status = await fetch('/captura/status').then(r => r.json());
+        const status = await apiFetch('/captura/status').then(r => r.json());
         renderStatus(status);
         if (!status.job || !['executando', 'pausado'].includes(status.job.status)) {
           pararPolling();
@@ -604,7 +618,7 @@
         btn.disabled = true;
         btn.textContent = 'Atualizando…';
       }
-      const resp = await fetch(
+      const resp = await apiFetch(
         atualizarCertificados ? '/api/sistema/diagnostico/atualizar' : '/api/sistema/diagnostico',
         atualizarCertificados ? { method: 'POST' } : undefined,
       );
@@ -715,7 +729,7 @@
       return;
     }
     iniciarPolling();
-    eventSource = new EventSource('/captura/eventos');
+    eventSource = new EventSource(apiUrl('/captura/eventos'));
     eventSource.onmessage = (ev) => {
       try {
         renderStatus(JSON.parse(ev.data));
@@ -728,14 +742,14 @@
 
   async function postAcao(url) {
     limparAlerta();
-    const resp = await fetch(url, { method: 'POST' });
+    const resp = await apiFetch(url, { method: 'POST' });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       mostrarAlerta(data.detail || 'Não foi possível executar a ação.');
       return;
     }
     conectarSSE(true);
-    const status = await fetch('/captura/status').then(r => r.json());
+    const status = await apiFetch('/captura/status').then(r => r.json());
     renderStatus(status);
   }
 
@@ -754,7 +768,7 @@
       return;
     }
     const fd = new FormData(form);
-    const resp = await fetch('/captura/iniciar', { method: 'POST', body: fd });
+    const resp = await apiFetch('/captura/iniciar', { method: 'POST', body: fd });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       mostrarAlerta(data.detail || 'Não foi possível iniciar a captura.');
@@ -764,7 +778,7 @@
       mostrarAviso(data.avisos.join(' '));
     }
     conectarSSE(true);
-    const status = await fetch('/captura/status').then(r => r.json());
+    const status = await apiFetch('/captura/status').then(r => r.json());
     renderStatus(status);
   });
 
@@ -778,6 +792,15 @@
   iniciarPolling();
   conectarSSE(true);
   renderStatus({{ status_inicial | tojson }});
+  {% elif is_cloud %}
+  apiFetch('/captura/status').then((r) => r.json()).then((data) => {
+    if (data && data.job) {
+      renderStatus(data);
+      if (['executando', 'pausado'].includes(data.job.status)) {
+        conectarSSE(true);
+      }
+    }
+  }).catch(() => {});
   {% endif %}
 </script>
 {% endblock %}

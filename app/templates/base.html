@@ -24,9 +24,23 @@
       </div>
     </header>
     <main class="main{% block main_class %}{% endblock %}">
+      {% if is_cloud %}
+      <div class="alert alert-info page-alert-inline" id="conector-offline-banner" hidden role="status">
+        <strong>Conector local offline.</strong>
+        Instale e inicie o agente Central Fiscal neste PC para certificados, captura e relatórios.
+        Execute <code>iniciar-agente.bat</code> no Windows.
+      </div>
+      {% endif %}
       {% block content %}{% endblock %}
     </main>
   </div>
+  {% if is_cloud %}
+  <script>window.__IS_CLOUD__ = true; window.__LOCAL_AGENT_URL__ = {{ local_agent_url | tojson }};</script>
+  <script src="/static/js/local-bridge.js"></script>
+  {% else %}
+  <script>window.__IS_CLOUD__ = false;</script>
+  <script src="/static/js/local-bridge.js"></script>
+  {% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

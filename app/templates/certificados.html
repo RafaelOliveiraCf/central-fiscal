@@ -16,32 +16,36 @@
 
   <div class="dashboard-kpis">
     <div class="card kpi-card">
-      <div class="valor kpi-ok">{{ stats.vinculados }}</div>
+      <div class="valor kpi-ok" data-stat="vinculados">{{ stats.vinculados }}</div>
       <div class="label">Empresas vinculadas</div>
     </div>
     <div class="card kpi-card">
-      <div class="valor kpi-erro">{{ stats.nao_encontrados }}</div>
+      <div class="valor kpi-erro" data-stat="nao_encontrados">{{ stats.nao_encontrados }}</div>
       <div class="label">Sem certificado</div>
     </div>
     <div class="card kpi-card">
-      <div class="valor kpi-alerta">{{ stats.vencidos }}</div>
+      <div class="valor kpi-alerta" data-stat="vencidos">{{ stats.vencidos }}</div>
       <div class="label">Certificados vencidos</div>
     </div>
     <div class="card kpi-card">
-      <div class="valor">{{ contadores|length }}/2</div>
+      <div class="valor" data-stat="contadores">{{ contadores|length }}/2</div>
       <div class="label">Contadores (RS/SC)</div>
     </div>
   </div>
 
   <section class="dashboard-panel">
     <div class="page-toolbar">
+      {% if is_cloud %}
+      <button type="button" class="btn btn-primary" id="btn-atualizar-certificados">Atualizar certificados</button>
+      {% else %}
       <form method="post" action="/certificados/atualizar">
         <button type="submit" class="btn btn-primary">Atualizar certificados</button>
       </form>
+      {% endif %}
       {% if mostrar_todos %}
-      <a href="/certificados" class="btn btn-secondary">Mostrar só vinculados</a>
+      <a href="/certificados" class="btn btn-secondary" id="link-cert-todos">Mostrar só vinculados</a>
       {% else %}
-      <a href="/certificados?todos=1" class="btn btn-secondary">Mostrar todos ({{ total_windows }})</a>
+      <a href="/certificados?todos=1" class="btn btn-secondary" id="link-cert-todos">Mostrar todos ({{ total_windows }})</a>
       {% endif %}
     </div>
 
@@ -63,8 +67,11 @@
   </section>
 
   <section class="dashboard-panel">
-    <h2>{% if mostrar_todos %}Todos os certificados{% else %}Certificados vinculados{% endif %}</h2>
-    {% if certificados %}
+    <h2 id="certificados-titulo-lista">{% if mostrar_todos %}Todos os certificados{% else %}Certificados vinculados{% endif %}</h2>
+    {% if cloud_loading %}
+    <div class="alert alert-info page-alert-inline" id="cert-cloud-loading">Consultando certificados no conector local…</div>
+    {% endif %}
+    {% if certificados or cloud_loading %}
     <div class="table-wrap table-wrap-inset">
       <table class="dashboard-table">
         <thead>
@@ -78,7 +85,8 @@
             <th></th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="certificados-tbody">
+          {% if not cloud_loading %}
           {% for cert in certificados %}
           <tr>
             <td class="cell-ellipsis" title="{{ cert.nome }}">
@@ -109,6 +117,7 @@
             </td>
           </tr>
           {% endfor %}
+          {% endif %}
         </tbody>
       </table>
     </div>
@@ -131,7 +140,8 @@
             <th>Status do certificado</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="empresas-vinculo-tbody">
+          {% if not cloud_loading %}
           {% for empresa in empresas %}
           <tr>
             <td>{{ empresa.razao_social }}</td>
@@ -139,13 +149,14 @@
             <td><span class="badge {{ empresa.status_certificado_classe }}">{{ empresa.status_certificado_label }}</span></td>
           </tr>
           {% endfor %}
+          {% endif %}
         </tbody>
       </table>
     </div>
   </section>
 </div>
 
-{% if contadores %}
+{% if contadores or is_cloud %}
 <div class="modal-overlay" id="panambi-modal" hidden aria-hidden="true">
   <div class="modal" role="dialog" aria-labelledby="panambi-modal-title" aria-modal="true">
     <button type="button" class="modal-close" id="panambi-modal-close" aria-label="Fechar">&times;</button>
@@ -205,7 +216,10 @@
 {% endblock %}
 
 {% block scripts %}
-{% if contadores %}
+{% if is_cloud %}
+<script src="/static/js/certificados-cloud.js"></script>
+{% endif %}
+{% if contadores or is_cloud %}
 <script>
 (function () {
   const modal = document.getElementById('panambi-modal');

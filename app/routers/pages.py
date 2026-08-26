@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from datetime import datetime
 from urllib.parse import quote
 
+from app.config import RUNTIME_MODE
 from app.database import get_db
 from app.models.empresa import Empresa, STATUS_CERTIFICADO_VALIDO, STATUS_SEM_CERTIFICADO
 from app.services.certificados.display import (
@@ -39,10 +39,13 @@ from app.services.configuracao.panambi import (
 )
 from app.services.dashboard.empresa_analytics import listar_empresas_dashboard
 from app.services.dashboard.resumo import montar_resumo_dashboard
+from app.services.captura.engine import engine
+from app.services.empresas.captura import listar_empresas_elegiveis
+from app.models.captura import TipoDocumento
+from app.templating import render_template, templates
 from app.utils.formatadores import extrair_nome_certificado
 
 router = APIRouter()
-templates = Jinja2Templates(directory="app/templates")
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -405,6 +408,13 @@ async def atualizar_certificados(
     db: Session = Depends(get_db),
     empresa_id: int | None = Form(None),
 ):
+    if RUNTIME_MODE == "cloud":
+        return RedirectResponse(
+            url="/certificados?erro="
+            + quote("Use o botão Atualizar certificados com o conector local ativo."),
+            status_code=303,
+        )
+
     invalidar_cache_certificados()
     vincular_certificados_empresas(db, force_refresh=True)
 
@@ -427,18 +437,38 @@ async def pagina_certificados(
     msg: str = "",
     erro: str = "",
 ):
+    panambi = obter_configuracao_panambi(db)
+    empresas = db.query(Empresa).filter(Empresa.ativo.is_(True)).order_by(Empresa.razao_social).all()
+
+    if RUNTIME_MODE == "cloud":
+        return render_template(
+            request,
+            "certificados.html",
+            {
+                "certificados": [],
+                "stats": {"vinculados": 0, "nao_encontrados": 0, "vencidos": 0},
+                "contadores": [],
+                "panambi": panambi,
+                "panambi_ok": panambi_configurado(db),
+                "total_windows": 0,
+                "mostrar_todos": todos,
+                "msg": msg,
+                "erro": erro,
+                "empresas": empresas,
+                "cloud_loading": True,
+            },
+        )
+
     stats = vincular_certificados_empresas(db)
     certs = listar_certificados()
     stats["vencidos"] = contar_certificados_vencidos(certs)
     certificados = preparar_certificados_exibicao(certs, db, mostrar_todos=todos)
     contadores = obter_certificados_contador(db)
-    panambi = obter_configuracao_panambi(db)
-    empresas = db.query(Empresa).filter(Empresa.ativo.is_(True)).order_by(Empresa.razao_social).all()
 
-    return templates.TemplateResponse(
+    return render_template(
+        request,
         "certificados.html",
         {
-            "request": request,
             "certificados": certificados,
             "stats": stats,
             "contadores": contadores,
@@ -449,6 +479,7 @@ async def pagina_certificados(
             "msg": msg,
             "erro": erro,
             "empresas": empresas,
+            "cloud_loading": False,
         },
     )
 
@@ -510,12 +541,46 @@ async def salvar_panambi(
 @router.get("/relatorios", response_class=HTMLResponse)
 async def pagina_relatorios(request: Request, db: Session = Depends(get_db)):
     ano_atual = datetime.now().year
-    return templates.TemplateResponse(
+    return render_template(
+        request,
         "relatorios.html",
         {
-            "request": request,
             "empresas": listar_empresas_dashboard(db),
             "ano_atual": ano_atual,
             "competencia_padrao": f"{datetime.now().month:02d}/{ano_atual}",
+        },
+    )
+
+
+def _competencia_padrao() -> str:
+    agora = datetime.now()
+    return f"{agora.month:02d}/{agora.year}"
+
+
+@router.get("/captura", response_class=HTMLResponse)
+async def pagina_captura(request: Request, db: Session = Depends(get_db)):
+    empresas_elegiveis = listar_empresas_elegiveis(db)
+    job_ativo = None
+    status_inicial = None
+    if RUNTIME_MODE == "full":
+        job_ativo = engine.obter_job_ativo(db)
+        if job_ativo:
+            status_inicial = engine._status_payload(db, job_ativo.id)
+
+    com_cert = sum(1 for e in empresas_elegiveis if e["motivo"] == "certificado")
+    via_contador = sum(1 for e in empresas_elegiveis if e["motivo"] == "via_contador")
+
+    return render_template(
+        request,
+        "captura.html",
+        {
+            "empresas_elegiveis": empresas_elegiveis,
+            "total_elegiveis": len(empresas_elegiveis),
+            "empresas_com_certificado": com_cert,
+            "empresas_via_contador": via_contador,
+            "competencia_padrao": _competencia_padrao(),
+            "job_ativo": job_ativo,
+            "status_inicial": status_inicial,
+            "tipos": TipoDocumento,
         },
     )

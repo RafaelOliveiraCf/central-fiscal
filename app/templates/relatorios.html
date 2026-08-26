@@ -140,10 +140,18 @@
       params.set("ano", ano);
     }
 
-    const url = `/api/relatorios/retencoes?${params.toString()}`;
+    const url = window.LocalBridge && window.__IS_CLOUD__
+      ? window.LocalBridge.url(`/api/relatorios/retencoes?${params.toString()}`)
+      : `/api/relatorios/retencoes?${params.toString()}`;
 
     try {
-      const resp = await fetch(url);
+      let resp;
+      if (window.__IS_CLOUD__ && window.LocalBridge && url.startsWith('http')) {
+        const localPath = url.replace(window.LocalBridge.agentUrl(), '');
+        resp = await window.LocalBridge.localFetch(localPath);
+      } else {
+        resp = await fetch(url);
+      }
       if (!resp.ok) {
         let msg = "Não foi possível gerar o relatório.";
         try {

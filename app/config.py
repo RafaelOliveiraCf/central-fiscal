@@ -12,7 +12,16 @@ DATA_DIR.mkdir(exist_ok=True)
 DOCUMENTOS_FISCAIS_DIR = BASE_DIR / "Documentos Fiscais"
 DOCUMENTOS_FISCAIS_DIR.mkdir(exist_ok=True)
 
-DATABASE_URL = f"sqlite:///{DATA_DIR / 'central_fiscal.db'}"
+DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DATA_DIR / 'central_fiscal.db'}")
+
+RUNTIME_MODE = os.getenv("RUNTIME_MODE", "full").strip().lower()
+if RUNTIME_MODE not in ("full", "cloud", "agent"):
+    RUNTIME_MODE = "full"
+
+CLOUD_ORIGIN = os.getenv("CLOUD_ORIGIN", "https://central-fiscal.onrender.com").rstrip("/")
+AGENT_HOST = os.getenv("AGENT_HOST", "127.0.0.1")
+AGENT_PORT = int(os.getenv("AGENT_PORT", "8765"))
+LOCAL_AGENT_URL = os.getenv("LOCAL_AGENT_URL", f"http://{AGENT_HOST}:{AGENT_PORT}").rstrip("/")
 
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8000"))
