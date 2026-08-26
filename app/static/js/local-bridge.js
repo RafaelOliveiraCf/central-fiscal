@@ -82,16 +82,31 @@
     if (!window.__IS_CLOUD__) {
       return false;
     }
+
+    // 1) CORS completo — lê JSON quando o agente responde com headers corretos.
     try {
       const resp = await localFetch(HEALTH_PATH, { method: 'GET' });
-      if (!resp.ok) {
-        definirStatusConector(false);
-        return false;
+      if (resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        if (data && data.ok === true) {
+          definirStatusConector(true);
+          return true;
+        }
       }
-      const data = await resp.json().catch(() => ({}));
-      const online = data && data.ok === true;
-      definirStatusConector(online);
-      return online;
+    } catch (_err) {
+      /* tenta fallback abaixo */
+    }
+
+    // 2) Fallback: no-cors detecta conectividade mesmo sem ler o corpo (LNA já concedido).
+    try {
+      await fetch(agentUrl() + HEALTH_PATH, {
+        method: 'GET',
+        mode: 'no-cors',
+        credentials: 'omit',
+        targetAddressSpace: 'loopback',
+      });
+      definirStatusConector(true);
+      return true;
     } catch (_err) {
       definirStatusConector(false);
       return false;

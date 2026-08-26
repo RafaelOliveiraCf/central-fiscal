@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import re
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
+from starlette.responses import Response
 
 from app.config import CLOUD_ORIGIN, RUNTIME_MODE
 from app.database import SessionLocal, init_db
@@ -41,10 +43,47 @@ class LnaPermissionsMiddleware(BaseHTTPMiddleware):
         return response
 
 
+class AgentCorsMiddleware(BaseHTTPMiddleware):
+    """CORS + Private Network Access para o site na nuvem falar com o conector local."""
+
+    _ORIGIN_RE = re.compile(r"^https://.*\.onrender\.com$")
+
+    def _origem_permitida(self, origin: str) -> bool:
+        if not origin:
+            return False
+        if origin == CLOUD_ORIGIN:
+            return True
+        return bool(self._ORIGIN_RE.match(origin))
+
+    async def dispatch(self, request: Request, call_next):
+        origin = request.headers.get("origin", "")
+
+        if request.method == "OPTIONS" and self._origem_permitida(origin):
+            response = Response(status_code=204)
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            response.headers["Access-Control-Allow-Headers"] = request.headers.get(
+                "access-control-request-headers", "*"
+            )
+            response.headers["Access-Control-Max-Age"] = "86400"
+            response.headers["Access-Control-Allow-Private-Network"] = "true"
+            return response
+
+        response = await call_next(request)
+
+        if self._origem_permitida(origin):
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Vary"] = "Origin"
+            response.headers["Access-Control-Allow-Private-Network"] = "true"
+
+        return response
+
+
 if RUNTIME_MODE == "cloud":
     app.add_middleware(LnaPermissionsMiddleware)
 
 if RUNTIME_MODE == "agent":
+    app.add_middleware(AgentCorsMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=r"https://.*\.onrender\.com",
@@ -53,7 +92,7 @@ if RUNTIME_MODE == "agent":
             "http://localhost:8000",
             "http://127.0.0.1:8000",
         ],
-        allow_credentials=True,
+        allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
     )
