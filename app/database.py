@@ -12,7 +12,12 @@ if _is_sqlite:
 
 _engine_kwargs: dict = {"connect_args": _connect_args, "echo": False}
 if _is_postgres:
-    _engine_kwargs.update(pool_pre_ping=True, pool_size=5, max_overflow=10)
+    _engine_kwargs.update(
+        pool_pre_ping=True,
+        pool_size=5,
+        max_overflow=10,
+        connect_args={"sslmode": "require"},
+    )
 
 engine = create_engine(DATABASE_URL, **_engine_kwargs)
 

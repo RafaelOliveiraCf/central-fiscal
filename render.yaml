@@ -11,7 +11,11 @@ services:
       - key: CLOUD_ORIGIN
         value: https://central-fiscal-l7pj.onrender.com
       - key: PYTHON_VERSION
-        value: 3.12.0
+        value: "3.12.10"
+      - key: SUPABASE_POOLER_REGION
+        value: us-east-1
+      - key: SUPABASE_POOLER_PORT
+        value: "6543"
       - key: DATABASE_URL
         sync: false
       - key: SECRET_KEY
