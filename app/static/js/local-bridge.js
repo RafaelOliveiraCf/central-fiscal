@@ -15,25 +15,23 @@
     return base === HEALTH_PATH;
   }
 
-  /** Fetch direto para localhost — usar somente dentro de handler de clique (gesto do usuário). */
+  /**
+   * Fetch direto para localhost.
+   * Certificados/captura: chamar só em handler de clique (gesto do usuário — LNA do Chrome).
+   * Usa x-usuario-id na query (sem header customizado) para evitar preflight CORS.
+   */
   function localFetch(path, options) {
     const opts = Object.assign({ mode: 'cors', credentials: 'omit' }, options || {});
     opts.targetAddressSpace = 'loopback';
-    const headers = new Headers(opts.headers || {});
     let urlPath = path;
     const uid = window.__USER_ID__ != null ? String(window.__USER_ID__) : '';
     if (!uid && !isHealthPath(path)) {
       return Promise.reject(new Error('Sessão sem usuário. Faça login novamente no site na nuvem.'));
     }
     if (uid) {
-      headers.set('X-Usuario-Id', uid);
-      const method = (opts.method || 'GET').toUpperCase();
-      if (method === 'GET' || method === 'HEAD') {
-        const sep = urlPath.includes('?') ? '&' : '?';
-        urlPath = urlPath + sep + 'x-usuario-id=' + encodeURIComponent(uid);
-      }
+      const sep = urlPath.includes('?') ? '&' : '?';
+      urlPath = urlPath + sep + 'x-usuario-id=' + encodeURIComponent(uid);
     }
-    opts.headers = headers;
     return fetch(agentUrl() + urlPath, opts);
   }
 
@@ -103,7 +101,7 @@
       return false;
     }
 
-    // 1) CORS completo — qualquer 200 no /health indica conector ativo.
+    // Somente CORS com resposta legível — no-cors gerava falso positivo (online sem agente).
     try {
       const resp = await localFetch(HEALTH_PATH, { method: 'GET' });
       if (resp.ok) {
@@ -111,23 +109,10 @@
         return true;
       }
     } catch (_err) {
-      /* tenta fallback abaixo */
+      /* conector inacessível ou LNA ainda não concedido */
     }
-
-    // 2) Fallback: no-cors detecta conectividade mesmo sem ler o corpo (LNA já concedido).
-    try {
-      await fetch(agentUrl() + HEALTH_PATH, {
-        method: 'GET',
-        mode: 'no-cors',
-        credentials: 'omit',
-        targetAddressSpace: 'loopback',
-      });
-      definirStatusConector(true);
-      return true;
-    } catch (_err) {
-      definirStatusConector(false);
-      return false;
-    }
+    definirStatusConector(false);
+    return false;
   }
 
   function iniciarMonitorConector() {
