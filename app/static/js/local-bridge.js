@@ -10,6 +10,11 @@
     return (window.__LOCAL_AGENT_URL__ || DEFAULT_AGENT_URL).replace(/\/$/, '');
   }
 
+  function isHealthPath(path) {
+    const base = String(path || '').split('?')[0];
+    return base === HEALTH_PATH;
+  }
+
   /** Fetch direto para localhost — usar somente dentro de handler de clique (gesto do usuário). */
   function localFetch(path, options) {
     const opts = Object.assign({ mode: 'cors', credentials: 'omit' }, options || {});
@@ -17,7 +22,7 @@
     const headers = new Headers(opts.headers || {});
     let urlPath = path;
     const uid = window.__USER_ID__ != null ? String(window.__USER_ID__) : '';
-    if (!uid && path !== HEALTH_PATH) {
+    if (!uid && !isHealthPath(path)) {
       return Promise.reject(new Error('Sessão sem usuário. Faça login novamente no site na nuvem.'));
     }
     if (uid) {
@@ -98,15 +103,12 @@
       return false;
     }
 
-    // 1) CORS completo — lê JSON quando o agente responde com headers corretos.
+    // 1) CORS completo — qualquer 200 no /health indica conector ativo.
     try {
       const resp = await localFetch(HEALTH_PATH, { method: 'GET' });
       if (resp.ok) {
-        const data = await resp.json().catch(() => ({}));
-        if (data && data.ok === true) {
-          definirStatusConector(true);
-          return true;
-        }
+        definirStatusConector(true);
+        return true;
       }
     } catch (_err) {
       /* tenta fallback abaixo */

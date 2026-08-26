@@ -165,17 +165,28 @@
       .then((data) => aplicarPayload(data, opts))
       .catch((err) => {
         if (painelConectar) painelConectar.hidden = false;
-        window.LocalBridge.mostrarBannerConector();
+        const conectorOk = window.LocalBridge?.isConectorOnline?.();
+        if (!conectorOk) {
+          window.LocalBridge.mostrarBannerConector();
+        } else {
+          window.LocalBridge.esconderBannerConector();
+        }
         if (tbodyCerts && !tbodyCerts.children.length) {
           tbodyCerts.innerHTML = `
-            <tr><td colspan="7" class="page-empty">Não foi possível conectar ao agente local neste PC.</td></tr>
+            <tr><td colspan="7" class="page-empty">${
+              conectorOk
+                ? 'Não foi possível carregar os certificados. Clique em Atualizar certificados.'
+                : 'Não foi possível conectar ao agente local neste PC.'
+            }</td></tr>
           `;
         }
         mostrarErro(
           err?.message && err.message !== 'Failed to fetch'
             ? err.message
-            : 'Execute iniciar.bat neste PC e clique em Atualizar certificados. '
-              + 'O Chrome deve exibir um pedido de permissão de rede local — aceite para continuar.',
+            : conectorOk
+              ? 'O conector respondeu, mas a lista de certificados falhou. Clique em Atualizar certificados.'
+              : 'Execute iniciar.bat neste PC e clique em Atualizar certificados. '
+                + 'O Chrome deve exibir um pedido de permissão de rede local — aceite para continuar.',
         );
       })
       .finally(() => {
