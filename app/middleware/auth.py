@@ -9,7 +9,7 @@ from starlette.responses import RedirectResponse, Response
 from app.config import RUNTIME_MODE
 
 _PUBLIC_PREFIXES = ("/static/",)
-_PUBLIC_EXACT = {"/login", "/auth/login", "/favicon.ico"}
+_PUBLIC_EXACT = {"/login", "/auth/login", "/favicon.ico", "/health"}
 
 
 class RequireAuthMiddleware(BaseHTTPMiddleware):
