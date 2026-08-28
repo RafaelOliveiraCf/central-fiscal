@@ -19,6 +19,9 @@
   const alertaCarregando = document.getElementById('cert-cloud-loading');
   const alertaErro = document.getElementById('cert-cloud-erro');
 
+  let carregando = false;
+  let carregouNestaPagina = false;
+
   function esc(text) {
     const el = document.createElement('span');
     el.textContent = text == null ? '' : String(text);
@@ -29,8 +32,41 @@
     return mostrarTodos ? '?todos=true' : '?todos=false';
   }
 
+  function cacheKey() {
+    const uid = window.__USER_ID__ != null ? String(window.__USER_ID__) : '0';
+    return `cf_cert_${uid}_${mostrarTodos ? 'all' : 'linked'}`;
+  }
+
+  function lerCacheLocal() {
+    try {
+      const raw = sessionStorage.getItem(cacheKey());
+      return raw ? JSON.parse(raw) : null;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function salvarCacheLocal(data) {
+    try {
+      sessionStorage.setItem(cacheKey(), JSON.stringify({ savedAt: Date.now(), data }));
+    } catch (_err) {
+      /* storage cheio ou modo privado */
+    }
+  }
+
+  function limparCacheLocal() {
+    try {
+      const uid = window.__USER_ID__ != null ? String(window.__USER_ID__) : '0';
+      sessionStorage.removeItem(`cf_cert_${uid}_all`);
+      sessionStorage.removeItem(`cf_cert_${uid}_linked`);
+    } catch (_err) {
+      /* ignore */
+    }
+  }
+
   function mostrarErro(msg) {
     if (!alertaErro) return;
+    alertaErro.className = 'alert alert-erro page-alert-inline';
     alertaErro.textContent = msg;
     alertaErro.hidden = !msg;
   }
@@ -54,8 +90,10 @@
     const path = marcar
       ? `/local/certificados/${encodeURIComponent(thumbprint)}/marcar-contador`
       : `/local/certificados/${encodeURIComponent(thumbprint)}/desmarcar-contador`;
-    const respPromise = window.LocalBridge.localFetch(path, { method: 'POST' });
-    processarResposta(respPromise, { abrirPanambiAposMarcar: marcar });
+    processarResposta(
+      window.LocalBridge.localFetch(path, { method: 'POST' }),
+      { abrirPanambiAposMarcar: marcar },
+    );
   }
 
   function renderCertificados(certificados) {
@@ -133,14 +171,24 @@
         : `Mostrar todos (${data.total_windows})`;
       linkTodos.href = data.mostrar_todos ? '/certificados?todos=0' : '/certificados';
     }
-    window.LocalBridge.esconderBannerConector();
-    window.LocalBridge.verificarConector?.();
+    salvarCacheLocal(data);
+    if (painelConectar) painelConectar.hidden = true;
+    window.LocalBridge.esconderBannerConector?.();
+    if (data.inventario_pendente && !opts?.silencioso) {
+      mostrarErro('Nenhum inventário no agente. Clique em Atualizar certificados para varrer o Windows uma vez.');
+    } else if (!opts?.manterErro) {
+      mostrarErro('');
+    }
     if (opts?.abrirPanambiAposMarcar && data.contadores?.length) {
       abrirPanambi();
     }
   }
 
   function processarResposta(respPromise, opts) {
+    if (carregando) {
+      return;
+    }
+    carregando = true;
     mostrarErro('');
     if (alertaCarregando) alertaCarregando.hidden = false;
     if (painelConectar) painelConectar.hidden = true;
@@ -162,14 +210,17 @@
         }
         return resp.json();
       })
-      .then((data) => aplicarPayload(data, opts))
+      .then((data) => {
+        carregouNestaPagina = true;
+        aplicarPayload(data, opts);
+      })
       .catch((err) => {
         if (painelConectar) painelConectar.hidden = false;
         const conectorOk = window.LocalBridge?.isConectorOnline?.();
         if (!conectorOk) {
-          window.LocalBridge.mostrarBannerConector();
+          window.LocalBridge.mostrarBannerConector?.();
         } else {
-          window.LocalBridge.esconderBannerConector();
+          window.LocalBridge.esconderBannerConector?.();
         }
         if (tbodyCerts && !tbodyCerts.children.length) {
           tbodyCerts.innerHTML = `
@@ -185,28 +236,50 @@
             ? err.message
             : conectorOk
               ? 'O conector respondeu, mas a lista de certificados falhou. Clique em Atualizar certificados.'
-              : 'Execute instalar-agente.bat neste PC (ou python scripts/instalar_agente.py start) e clique em Atualizar certificados. '
-                + 'O Chrome deve exibir um pedido de permissão de rede local — aceite para continuar.',
+              : 'Execute instalar-agente.bat neste PC (ou python scripts/instalar_agente.py start) e clique em Atualizar certificados.',
         );
       })
       .finally(() => {
+        carregando = false;
         if (alertaCarregando) alertaCarregando.hidden = true;
       });
   }
 
-  function carregarCertificados(atualizar) {
-    const path = atualizar
-      ? `/local/certificados/atualizar${queryTodos()}`
-      : `/local/certificados${queryTodos()}`;
-    const respPromise = window.LocalBridge.localFetch(path, {
-      method: atualizar ? 'POST' : 'GET',
-    });
-    processarResposta(respPromise);
+  /** POST — inventário completo no Windows (uma varredura). */
+  function inventariarCertificados() {
+    limparCacheLocal();
+    processarResposta(
+      window.LocalBridge.localFetch(`/local/certificados/atualizar${queryTodos()}`, { method: 'POST' }),
+    );
+  }
+
+  /** GET — lê cache do agente (sem PowerShell). Uma vez por página se necessário. */
+  function carregarCacheAgente() {
+    if (carregando || carregouNestaPagina) {
+      return;
+    }
+    processarResposta(
+      window.LocalBridge.localFetch(`/local/certificados${queryTodos()}`, { method: 'GET' }),
+      { silencioso: true },
+    );
+  }
+
+  function iniciarPagina() {
+    const emCache = lerCacheLocal();
+    if (emCache?.data) {
+      aplicarPayload(emCache.data, { silencioso: true, manterErro: true });
+      carregouNestaPagina = true;
+      return;
+    }
+
+    if (window.LocalBridge?.isConectorOnline?.()) {
+      carregarCacheAgente();
+    }
   }
 
   btnAtualizar?.addEventListener('click', (e) => {
     e.preventDefault();
-    carregarCertificados(true);
+    inventariarCertificados();
   });
 
   document.addEventListener('conector-status', (e) => {
@@ -214,6 +287,7 @@
       if (painelConectar) painelConectar.hidden = true;
     } else if (painelConectar && (!alertaErro || alertaErro.hidden)) {
       painelConectar.hidden = false;
+      limparCacheLocal();
     }
   });
 
@@ -254,4 +328,10 @@
       mostrarErro(err?.message || 'Erro ao salvar Panambi.');
     }
   });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', iniciarPagina);
+  } else {
+    iniciarPagina();
+  }
 })();
