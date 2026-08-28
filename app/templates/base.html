@@ -31,25 +31,17 @@
       </div>
     </header>
     <main class="main{% block main_class %}{% endblock %}">
-      {% if is_cloud %}
-      <div class="alert alert-sucesso page-alert-inline" id="conector-online-banner" role="status" hidden>
-        <strong>Conector local online.</strong>
-        Este PC está conectado ao Central Fiscal na nuvem.
-      </div>
-      <div class="alert alert-info page-alert-inline" id="conector-offline-banner" role="status">
-        <span id="conector-banner-msg">
-          <strong>Conecte este PC ao site.</strong>
-          Se <code>status-agente.bat</code> mostra <em>online</em>, clique em
-          <strong>Conectar</strong> para o Chrome autorizar o acesso ao agente local.
-        </span>
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-conectar-local" style="margin-left:0.75rem;vertical-align:middle">
-          Conectar
-        </button>
-      </div>
-      {% endif %}
       {% block content %}{% endblock %}
     </main>
   </div>
+  {% if is_cloud %}
+  <div id="conector-toast" class="conector-toast alert alert-info" role="status" hidden>
+    <div class="conector-toast-body">
+      <span id="conector-toast-msg"></span>
+      <button type="button" class="btn btn-secondary btn-sm" id="btn-conectar-local">Conectar</button>
+    </div>
+  </div>
+  {% endif %}
   {% if is_cloud %}
   <script>
     window.__IS_CLOUD__ = true;
@@ -57,10 +49,10 @@
     {% set uid = request.session.get('user_id') %}
     {% if uid %}window.__USER_ID__ = {{ uid | tojson }};{% endif %}
   </script>
-  <script src="/static/js/local-bridge.js?v=12"></script>
+  <script src="/static/js/local-bridge.js?v=13"></script>
   {% else %}
   <script>window.__IS_CLOUD__ = false;</script>
-  <script src="/static/js/local-bridge.js?v=12"></script>
+  <script src="/static/js/local-bridge.js?v=13"></script>
   {% endif %}
   {% block scripts %}{% endblock %}
 </body>
