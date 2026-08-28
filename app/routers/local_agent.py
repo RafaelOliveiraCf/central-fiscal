@@ -129,19 +129,20 @@ async def api_atualizar_certificados(todos: bool = True, db: Session = Depends(g
 
 
 @router.post("/certificados/{thumbprint}/marcar-contador")
-async def api_marcar_contador(thumbprint: str, db: Session = Depends(get_db)):
+async def api_marcar_contador(thumbprint: str, todos: bool = True, db: Session = Depends(get_db)):
+    """Marca certificado no cache (requer inventário prévio via POST /certificados/atualizar)."""
     ok, mensagem = marcar_como_contador(db, thumbprint)
     if not ok:
         raise HTTPException(status_code=400, detail=mensagem)
-    return {"ok": True, "mensagem": mensagem, **_montar_payload_certificados(db, todos=True)}
+    return {"ok": True, "mensagem": mensagem, **_montar_payload_certificados(db, todos=todos, inventario=False)}
 
 
 @router.post("/certificados/{thumbprint}/desmarcar-contador")
-async def api_desmarcar_contador(thumbprint: str, db: Session = Depends(get_db)):
+async def api_desmarcar_contador(thumbprint: str, todos: bool = True, db: Session = Depends(get_db)):
     ok, mensagem = desmarcar_contador(db, thumbprint)
     if not ok:
         raise HTTPException(status_code=400, detail=mensagem)
-    return {"ok": True, "mensagem": mensagem, **_montar_payload_certificados(db, todos=True)}
+    return {"ok": True, "mensagem": mensagem, **_montar_payload_certificados(db, todos=todos, inventario=False)}
 
 
 @router.post("/certificados/panambi")

@@ -488,6 +488,12 @@ async def pagina_certificados(
 
 @router.post("/certificados/{thumbprint}/marcar-contador")
 async def toggle_marcar_contador(thumbprint: str, db: Session = Depends(get_db)):
+    if RUNTIME_MODE == "cloud":
+        return RedirectResponse(
+            url="/certificados?erro="
+            + quote("Use o botão Marcar contador na tabela com o conector local ativo."),
+            status_code=303,
+        )
     ok, mensagem = marcar_como_contador(db, thumbprint)
     param = "msg" if ok else "erro"
     url = f"/certificados?todos=1&{param}={quote(mensagem)}"
@@ -498,6 +504,12 @@ async def toggle_marcar_contador(thumbprint: str, db: Session = Depends(get_db))
 
 @router.post("/certificados/{thumbprint}/desmarcar-contador")
 async def toggle_desmarcar_contador(thumbprint: str, db: Session = Depends(get_db)):
+    if RUNTIME_MODE == "cloud":
+        return RedirectResponse(
+            url="/certificados?erro="
+            + quote("Use o botão Desmarcar na tabela com o conector local ativo."),
+            status_code=303,
+        )
     ok, mensagem = desmarcar_contador(db, thumbprint)
     param = "msg" if ok else "erro"
     return RedirectResponse(url=f"/certificados?todos=1&{param}={quote(mensagem)}", status_code=303)
@@ -511,6 +523,12 @@ async def salvar_panambi(
     panambi_cadastro: str = Form(""),
     panambi_serie: str = Form("1"),
 ):
+    if RUNTIME_MODE == "cloud":
+        return RedirectResponse(
+            url="/certificados?erro="
+            + quote("Configure o Panambi pelo modal na página com o conector local ativo."),
+            status_code=303,
+        )
     contadores = obter_certificados_contador(db)
     if not contadores:
         return RedirectResponse(

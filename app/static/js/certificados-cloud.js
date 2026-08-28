@@ -54,6 +54,16 @@
     }
   }
 
+  function invalidarOutrosCaches() {
+    try {
+      const uid = window.__USER_ID__ != null ? String(window.__USER_ID__) : '0';
+      const outro = mostrarTodos ? `cf_cert_${uid}_linked` : `cf_cert_${uid}_all`;
+      sessionStorage.removeItem(outro);
+    } catch (_err) {
+      /* ignore */
+    }
+  }
+
   function limparCacheLocal() {
     try {
       const uid = window.__USER_ID__ != null ? String(window.__USER_ID__) : '0';
@@ -87,9 +97,10 @@
   }
 
   function acaoContador(thumbprint, marcar) {
+    const sufixo = queryTodos();
     const path = marcar
-      ? `/local/certificados/${encodeURIComponent(thumbprint)}/marcar-contador`
-      : `/local/certificados/${encodeURIComponent(thumbprint)}/desmarcar-contador`;
+      ? `/local/certificados/${encodeURIComponent(thumbprint)}/marcar-contador${sufixo}`
+      : `/local/certificados/${encodeURIComponent(thumbprint)}/desmarcar-contador${sufixo}`;
     processarResposta(
       window.LocalBridge.localFetch(path, { method: 'POST' }),
       { abrirPanambiAposMarcar: marcar },
@@ -172,6 +183,7 @@
       linkTodos.href = data.mostrar_todos ? '/certificados?todos=0' : '/certificados';
     }
     salvarCacheLocal(data);
+    invalidarOutrosCaches();
     if (painelConectar) painelConectar.hidden = true;
     window.LocalBridge.esconderBannerConector?.();
     if (data.inventario_pendente && !opts?.silencioso) {
