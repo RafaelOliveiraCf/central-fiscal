@@ -2,11 +2,14 @@
   const DEFAULT_AGENT_URL = 'http://127.0.0.1:8765';
   const HEALTH_PATH = '/local/health';
   const MONITOR_INTERVAL_MS = 8000;
+  const STORAGE_KEY = 'cf_conector_sessao';
+  const TOAST_SUCESSO_MS = 2800;
 
   let conectorOnline = false;
   let lnaConcedido = false;
   let monitorTimer = null;
   let agentBaseAtivo = '';
+  let toastTimer = null;
 
   function agentUrl() {
     return (agentBaseAtivo || window.__LOCAL_AGENT_URL__ || DEFAULT_AGENT_URL).replace(/\/$/, '');
@@ -58,6 +61,155 @@
     return fetch(base + urlPath, opts);
   }
 
+  function salvarSessao() {
+    try {
+      const uid = window.__USER_ID__ != null ? String(window.__USER_ID__) : '';
+      sessionStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          paired: true,
+          agentBase: agentBaseAtivo || agentUrl(),
+          userId: uid,
+          pairedAt: Date.now(),
+        }),
+      );
+    } catch (_err) {
+      /* modo privado ou storage indisponível */
+    }
+  }
+
+  function limparSessao() {
+    try {
+      sessionStorage.removeItem(STORAGE_KEY);
+    } catch (_err) {
+      /* ignore */
+    }
+  }
+
+  function restaurarSessaoPareada() {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        return false;
+      }
+      const data = JSON.parse(raw);
+      if (!data.paired || !data.agentBase) {
+        return false;
+      }
+      const uid = window.__USER_ID__ != null ? String(window.__USER_ID__) : '';
+      if (data.userId && uid && data.userId !== uid) {
+        return false;
+      }
+      agentBaseAtivo = String(data.agentBase).replace(/\/$/, '');
+      lnaConcedido = true;
+      return true;
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function toastEl() {
+    return document.getElementById('conector-toast');
+  }
+
+  function toastMsgEl() {
+    return document.getElementById('conector-toast-msg');
+  }
+
+  function toastBtnEl() {
+    return document.getElementById('btn-conectar-local');
+  }
+
+  function cancelarToastTimer() {
+    if (toastTimer) {
+      window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+  }
+
+  function esconderToast() {
+    cancelarToastTimer();
+    const toast = toastEl();
+    if (!toast) {
+      return;
+    }
+    toast.hidden = true;
+    toast.classList.remove('conector-toast--sucesso', 'conector-toast--erro', 'conector-toast--saindo');
+  }
+
+  function mostrarToast(variante, msgHtml, mostrarBotao) {
+    cancelarToastTimer();
+    const toast = toastEl();
+    const msg = toastMsgEl();
+    const btn = toastBtnEl();
+    if (!toast || !msg) {
+      return;
+    }
+    toast.classList.remove('conector-toast--sucesso', 'conector-toast--erro', 'conector-toast--saindo');
+    toast.classList.remove('alert-info', 'alert-sucesso', 'alert-erro');
+    if (variante === 'sucesso') {
+      toast.classList.add('alert-sucesso', 'conector-toast--sucesso');
+    } else if (variante === 'erro') {
+      toast.classList.add('alert-erro', 'conector-toast--erro');
+    } else {
+      toast.classList.add('alert-info');
+    }
+    msg.innerHTML = msgHtml;
+    if (btn) {
+      btn.hidden = !mostrarBotao;
+      btn.disabled = false;
+      btn.textContent = 'Conectar';
+    }
+    toast.hidden = false;
+  }
+
+  function toastSucessoBreve(msgHtml) {
+    mostrarToast('sucesso', msgHtml, false);
+    toastTimer = window.setTimeout(() => {
+      esconderToast();
+      toastTimer = null;
+    }, TOAST_SUCESSO_MS);
+  }
+
+  function mostrarToastPendente() {
+    mostrarToast(
+      'info',
+      '<strong>Conecte este PC ao site.</strong> Se <code>status-agente.bat</code> mostra <em>online</em>, clique em <strong>Conectar</strong> para o Chrome autorizar o acesso ao agente local.',
+      true,
+    );
+  }
+
+  function mostrarToastOffline() {
+    mostrarToast(
+      'info',
+      '<strong>Conector local offline.</strong> Execute <code>status-agente.bat</code> ou <code>python scripts/instalar_agente.py start</code> neste PC. Depois clique em <strong>Conectar</strong>.',
+      true,
+    );
+  }
+
+  function mostrarToastFalhaConexao(detalhe) {
+    const extra = detalhe
+      ? '<br><span class="text-muted">' + detalhe + '</span>'
+      : '';
+    mostrarToast(
+      'erro',
+      '<strong>Não foi possível conectar ao agente.</strong> Se <code>status-agente.bat</code> mostra <em>online</em>, clique no <strong>cadeado</strong> → <strong>Configurações do site</strong> → <strong>Rede local</strong> → <strong>Permitir</strong>, depois clique em <strong>Conectar</strong>.' +
+        extra,
+      true,
+    );
+  }
+
+  function descreverErroConexao(err) {
+    const msg = err && err.message ? String(err.message) : String(err || '');
+    if (/failed to fetch|networkerror|network error/i.test(msg)) {
+      return 'O navegador bloqueou a requisição (rede local ou CORS).';
+    }
+    if (/aborterror/i.test(msg)) {
+      return 'Requisição cancelada pelo navegador.';
+    }
+    return msg || 'Erro desconhecido ao conectar.';
+  }
+
   /**
    * Fetch direto para localhost.
    * Primeira conexão: chamar em handler de clique (gesto do usuário — LNA do Chrome).
@@ -71,6 +223,9 @@
         const resp = await fetchAgente(base, path, options, incluirUsuario);
         if (resp.ok || !isHealthPath(path)) {
           agentBaseAtivo = base;
+          if (lnaConcedido) {
+            salvarSessao();
+          }
           return resp;
         }
         lastError = new Error('Health retornou HTTP ' + resp.status);
@@ -110,70 +265,10 @@
     return fetch(resolved, options);
   }
 
-  function esconderBannerConector() {
-    const offline = document.getElementById('conector-offline-banner');
-    const online = document.getElementById('conector-online-banner');
-    if (offline) offline.hidden = true;
-    if (online) online.hidden = false;
-  }
-
-  function atualizarBanner(msgHtml) {
-    const offline = document.getElementById('conector-offline-banner');
-    const online = document.getElementById('conector-online-banner');
-    const msg = document.getElementById('conector-banner-msg');
-    const btn = document.getElementById('btn-conectar-local');
-    if (online) online.hidden = true;
-    if (offline) offline.hidden = false;
-    if (msg) msg.innerHTML = msgHtml;
-    if (btn) {
-      btn.hidden = false;
-      btn.disabled = false;
-      btn.textContent = 'Conectar';
-    }
-  }
-
-  function mostrarBannerPendente() {
-    atualizarBanner(
-      '<strong>Conecte este PC ao site.</strong> Se <code>status-agente.bat</code> mostra <em>online</em>, clique em <strong>Conectar</strong> para o Chrome autorizar o acesso ao agente local.',
-    );
-  }
-
-  function mostrarBannerConector() {
-    atualizarBanner(
-      '<strong>Conector local offline.</strong> Execute <code>status-agente.bat</code> ou <code>python scripts/instalar_agente.py start</code> neste PC. Depois clique em <strong>Conectar</strong>.',
-    );
-  }
-
-  function mostrarBannerFalhaConexao(detalhe) {
-    const extra = detalhe
-      ? '<br><span class="text-muted">' + detalhe + '</span>'
-      : '';
-    atualizarBanner(
-      '<strong>Não foi possível conectar ao agente.</strong> Se <code>status-agente.bat</code> mostra <em>online</em>, o Chrome pode ter bloqueado a rede local. Clique no <strong>cadeado</strong> na barra de endereço → <strong>Configurações do site</strong> → <strong>Rede local</strong> → <strong>Permitir</strong>, depois clique em <strong>Conectar</strong> novamente.' +
-        extra,
-    );
-  }
-
-  function descreverErroConexao(err) {
-    const msg = err && err.message ? String(err.message) : String(err || '');
-    if (/failed to fetch|networkerror|network error/i.test(msg)) {
-      return 'O navegador bloqueou a requisição (rede local ou CORS). Verifique a permissão de rede local do site.';
-    }
-    if (/aborterror/i.test(msg)) {
-      return 'Requisição cancelada pelo navegador.';
-    }
-    return msg || 'Erro desconhecido ao conectar.';
-  }
-
-  function definirStatusConector(online) {
+  function emitirStatusConector(online) {
     const mudou = conectorOnline !== online;
     conectorOnline = online;
     window.__CONECTOR_ONLINE__ = online;
-    if (online) {
-      esconderBannerConector();
-    } else {
-      mostrarBannerConector();
-    }
     if (mudou) {
       document.dispatchEvent(
         new CustomEvent('conector-status', { detail: { online } }),
@@ -181,7 +276,29 @@
     }
   }
 
-  async function verificarConector() {
+  function definirStatusConector(online, opcoes) {
+    const silencioso = opcoes && opcoes.silencioso;
+    emitirStatusConector(online);
+    if (online) {
+      lnaConcedido = true;
+      salvarSessao();
+      if (!silencioso) {
+        toastSucessoBreve(
+          '<strong>Conector pareado.</strong> Este PC está conectado ao Central Fiscal.',
+        );
+      } else {
+        esconderToast();
+      }
+      return;
+    }
+    limparSessao();
+    lnaConcedido = false;
+    if (!silencioso) {
+      mostrarToastOffline();
+    }
+  }
+
+  async function verificarConector(silencioso) {
     if (!window.__IS_CLOUD__) {
       return false;
     }
@@ -189,8 +306,7 @@
     try {
       const resp = await localFetch(HEALTH_PATH, { method: 'GET' });
       if (resp.ok) {
-        lnaConcedido = true;
-        definirStatusConector(true);
+        definirStatusConector(true, { silencioso: !!silencioso });
         return true;
       }
     } catch (_err) {
@@ -198,15 +314,15 @@
     }
 
     if (lnaConcedido) {
-      definirStatusConector(false);
-    } else {
-      mostrarBannerPendente();
+      definirStatusConector(false, { silencioso: !!silencioso });
+    } else if (!silencioso) {
+      mostrarToastPendente();
     }
     return false;
   }
 
   async function conectarComGesto() {
-    const btn = document.getElementById('btn-conectar-local');
+    const btn = toastBtnEl();
     const label = btn?.textContent || 'Conectar';
     if (btn) {
       btn.disabled = true;
@@ -221,7 +337,7 @@
           if (resp.ok) {
             agentBaseAtivo = base;
             lnaConcedido = true;
-            definirStatusConector(true);
+            definirStatusConector(true, { silencioso: false });
             return true;
           }
           lastError = new Error('Health retornou HTTP ' + resp.status);
@@ -236,37 +352,66 @@
       }
     }
 
-    mostrarBannerFalhaConexao(descreverErroConexao(lastError));
+    mostrarToastFalhaConexao(descreverErroConexao(lastError));
     return false;
   }
 
-  function iniciarMonitorConector() {
+  async function iniciarMonitorConector() {
     if (!window.__IS_CLOUD__ || monitorTimer) {
       return;
     }
-    mostrarBannerPendente();
-    document.getElementById('btn-conectar-local')?.addEventListener('click', (e) => {
+
+    esconderToast();
+
+    const pareado = restaurarSessaoPareada();
+    if (pareado) {
+      emitirStatusConector(true);
+      const ok = await verificarConector(true);
+      if (!ok) {
+        mostrarToastOffline();
+      }
+    } else {
+      mostrarToastPendente();
+    }
+
+    toastBtnEl()?.addEventListener('click', (e) => {
       e.preventDefault();
       conectarComGesto();
     });
+
     monitorTimer = window.setInterval(() => {
       if (lnaConcedido) {
-        verificarConector();
+        verificarConector(true).then((ok) => {
+          if (!ok && conectorOnline === false) {
+            mostrarToastOffline();
+          }
+        });
       }
     }, MONITOR_INTERVAL_MS);
+
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && lnaConcedido) {
-        verificarConector();
+        verificarConector(true);
       }
     });
   }
+
+  /* aliases para código legado */
+  const esconderBannerConector = esconderToast;
+  const mostrarBannerConector = mostrarToastOffline;
+  const mostrarBannerPendente = mostrarToastPendente;
+  const mostrarBannerFalhaConexao = mostrarToastFalhaConexao;
 
   window.LocalBridge = {
     agentUrl,
     localFetch,
     url,
     apiFetch,
+    esconderToast,
     esconderBannerConector,
+    mostrarToastOffline,
+    mostrarToastPendente,
+    mostrarToastFalhaConexao,
     mostrarBannerConector,
     mostrarBannerPendente,
     mostrarBannerFalhaConexao,
@@ -274,6 +419,7 @@
     conectarComGesto,
     iniciarMonitorConector,
     isConectorOnline: () => conectorOnline,
+    isPareado: () => lnaConcedido,
   };
 
   if (window.__IS_CLOUD__) {
