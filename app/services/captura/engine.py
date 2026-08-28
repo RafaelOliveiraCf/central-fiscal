@@ -40,8 +40,11 @@ from app.services.captura.persistencia import (
     persistir_documento_capturado,
     tipos_pdf_do_job,
 )
-from app.services.captura.utils import (
-    documento_competencia_igual,
+from app.services.captura.utils import documento_competencia_igual
+from app.services.captura.resumo_sefaz import (
+    ConsultaSefazResumo,
+    formatar_resumo_sefaz,
+    montar_dicas_sem_documentos,
 )
 from app.services.empresas.captura import (
     captura_nfe_nacional_selecionada,
@@ -598,6 +601,7 @@ class CapturaEngine:
             na_competencia_novos = 0
             na_competencia_puladas = 0
             erros_rotas: list[str] = []
+            resumos_sefaz: list[ConsultaSefazResumo] = []
             nfe_nacional_bloqueada = False
             item.notas_baixadas = 0
             item.xml_baixados = 0
@@ -891,6 +895,7 @@ class CapturaEngine:
                         nfe_rs_contador.capturar_nfe_rs_empresa,
                         thumbprint_contador,
                         "NFe/NFC-e RS (contador)",
+                        captura_kwargs={"resumos_sefaz": resumos_sefaz},
                     ):
                         return
                 elif uf != "SC":
@@ -906,12 +911,14 @@ class CapturaEngine:
                         nfe_sc_contador.capturar_nfe_sc_empresa,
                         thumbprint_contador,
                         "NFe SC (contador)",
+                        captura_kwargs={"resumos_sefaz": resumos_sefaz},
                     ):
                         return
                     if not executar_captura(
                         nfce_sc_contador.capturar_nfce_sc_empresa,
                         thumbprint_contador,
                         "NFC-e SC (contador)",
+                        captura_kwargs={"resumos_sefaz": resumos_sefaz},
                     ):
                         return
                 elif uf != "RS":
@@ -952,7 +959,15 @@ class CapturaEngine:
                 if nfe_nacional_bloqueada and captura_nfe_nacional_selecionada(tipos):
                     item.mensagem = mensagem_aguardando_nfe_nacional(empresa)
                 else:
-                    item.mensagem = "Nenhum documento novo encontrado"
+                    item.mensagem = montar_dicas_sem_documentos(
+                        empresa,
+                        tipos,
+                        job.competencia,
+                        resumos_sefaz,
+                    )
+                    resumo_sefaz = formatar_resumo_sefaz(resumos_sefaz)
+                    if resumo_sefaz:
+                        item.mensagem += f" SEFAZ: {resumo_sefaz}."
             if erros_rotas and teve_resultado:
                 avisos = " | ".join(erros_rotas[:3])
                 if len(erros_rotas) > 3:

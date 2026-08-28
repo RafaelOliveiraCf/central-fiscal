@@ -777,6 +777,21 @@
       conectarProgresso(false);
       atualizarBotoes('');
       form.querySelectorAll('input').forEach(i => { i.disabled = false; });
+      const totalNotas = job.total_notas ?? totalNotasItens;
+      const totalXml = job.total_xml ?? totalXmlItens;
+      if (job.status === 'concluido' && totalNotas === 0 && totalXml === 0 && aviso) {
+        const competencia = job.competencia || 'selecionada';
+        const msgEmpresa = (data.itens || [])
+          .filter(i => i.mensagem && i.mensagem !== '—')
+          .map(i => `${i.razao_social}: ${i.mensagem}`)
+          .slice(0, 2)
+          .join(' ');
+        mostrarAviso(
+          msgEmpresa
+            ? `Consulta finalizada sem notas na competência ${competencia}. ${msgEmpresa}`
+            : `Consulta finalizada sem notas na competência ${competencia}. Verifique o tipo de documento (NFSe exige e-CNPJ; NFe SC usa certificado do contador) e a autorização na SEFAZ.`,
+        );
+      }
     }
   }
 

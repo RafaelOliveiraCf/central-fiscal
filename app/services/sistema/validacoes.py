@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 from app.config import (
     DATA_DIR,
     DOCUMENTOS_FISCAIS_DIR,
+    DATABASE_URL,
+    RUNTIME_MODE,
 )
 from app.models.captura import TipoDocumento
 from app.models.empresa import Empresa, STATUS_CERTIFICADO_VALIDO, StatusCertificado
@@ -125,7 +127,37 @@ def obter_diagnostico(db: Session) -> ResultadoDiagnostico:
         )
 
     db_path = DATA_DIR / "central_fiscal.db"
-    if db_path.is_file():
+    if RUNTIME_MODE == "agent":
+        usa_sqlite = DATABASE_URL.startswith("sqlite")
+        if usa_sqlite:
+            _adicionar(
+                itens,
+                DiagnosticoItem(
+                    "erro",
+                    "Banco compartilhado (nuvem)",
+                    "O agente está usando SQLite local — notas e dashboard no site não sincronizam.",
+                    acao="No .env do PC, defina AGENT_USE_LOCAL_DB=0 e DATABASE_URL com o pooler Supabase.",
+                ),
+            )
+        elif "pooler.supabase.com" in DATABASE_URL or "supabase.co" in DATABASE_URL:
+            _adicionar(
+                itens,
+                DiagnosticoItem(
+                    "ok",
+                    "Banco compartilhado (nuvem)",
+                    "Agente conectado ao Supabase — notas consultadas aparecem no dashboard do site.",
+                ),
+            )
+        else:
+            _adicionar(
+                itens,
+                DiagnosticoItem(
+                    "aviso",
+                    "Banco compartilhado (nuvem)",
+                    "DATABASE_URL não parece ser o Supabase — confira se o site e o agente usam o mesmo banco.",
+                ),
+            )
+    elif db_path.is_file():
         _adicionar(
             itens,
             DiagnosticoItem("ok", "Banco de dados", f"Arquivo local encontrado em {db_path.name}."),
