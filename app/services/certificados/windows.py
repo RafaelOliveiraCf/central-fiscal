@@ -179,6 +179,32 @@ def listar_certificados(force_refresh: bool = False) -> list[CertificadoInfo]:
     return resultado
 
 
+def listar_certificados_do_cache(db: Session) -> list[CertificadoInfo]:
+    """Lista certificados já inventariados no banco — sem varrer o Windows."""
+    caches = (
+        certificados_cache_query(db)
+        .order_by(CertificadoCache.subject)
+        .all()
+    )
+    return [_cache_para_cert_info(c) for c in caches]
+
+
+def stats_vinculo_empresas(db: Session) -> dict[str, int]:
+    """Estatísticas de vínculo a partir das empresas — sem re-inventariar certificados."""
+    stats = {"vinculados": 0, "nao_encontrados": 0, "vencidos": 0, "multiplos": 0}
+    for empresa in empresas_query(db).all():
+        status = empresa.certificado_status or StatusCertificado.NAO_ENCONTRADO.value
+        if status == StatusCertificado.VINCULADO.value:
+            stats["vinculados"] += 1
+        elif status == StatusCertificado.NAO_ENCONTRADO.value:
+            stats["nao_encontrados"] += 1
+        elif status == StatusCertificado.VENCIDO.value:
+            stats["vencidos"] += 1
+        elif status == StatusCertificado.MULTIPLOS.value:
+            stats["multiplos"] += 1
+    return stats
+
+
 def invalidar_cache_certificados():
     global _CACHE_CERTS, _CACHE_TIMESTAMP
     _CACHE_CERTS = None

@@ -71,7 +71,8 @@
     <div class="alert alert-info page-alert-inline" id="painel-conectar-local">
       <strong>Conector local necessário.</strong>
       Execute <code>instalar-agente.bat</code> neste PC (início automático) e clique em
-      <strong>Atualizar certificados</strong> (o clique é necessário para o Chrome liberar acesso ao localhost).
+      <strong>Atualizar certificados</strong> varre o Windows <em>uma vez</em> e envia o inventário ao navegador.
+      O clique também libera o acesso do Chrome ao localhost (rede local).
       Aceite o pedido de permissão de rede local quando aparecer.
     </div>
     <div class="alert alert-erro page-alert-inline" id="cert-cloud-erro" hidden></div>
@@ -226,7 +227,7 @@
 
 {% block scripts %}
 {% if is_cloud %}
-<script src="/static/js/certificados-cloud.js?v=8"></script>
+<script src="/static/js/certificados-cloud.js?v=9"></script>
 {% endif %}
 {% if contadores or is_cloud %}
 <script>

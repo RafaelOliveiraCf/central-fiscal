@@ -25,9 +25,11 @@ from app.services.certificados.display import (
 from app.services.certificados.windows import (
     invalidar_cache_certificados,
     listar_certificados,
+    listar_certificados_do_cache,
     marcar_como_contador,
     desmarcar_contador,
     obter_certificados_contador,
+    stats_vinculo_empresas,
     vincular_certificados_empresas,
 )
 from app.services.configuracao.panambi import obter_configuracao_panambi, panambi_configurado, salvar_credenciais_panambi
@@ -60,9 +62,16 @@ def _serializar_empresa(empresa: Empresa) -> dict:
     }
 
 
-def _montar_payload_certificados(db: Session, todos: bool = False) -> dict:
-    stats = vincular_certificados_empresas(db)
-    certs = listar_certificados()
+def _montar_payload_certificados(db: Session, todos: bool = False, *, inventario: bool = False) -> dict:
+    if inventario:
+        invalidar_cache_certificados()
+        stats = vincular_certificados_empresas(db, force_refresh=True)
+        certs = listar_certificados()
+        inventario_pendente = False
+    else:
+        stats = stats_vinculo_empresas(db)
+        certs = listar_certificados_do_cache(db)
+        inventario_pendente = len(certs) == 0
     stats["vencidos"] = contar_certificados_vencidos(certs)
     certificados = preparar_certificados_exibicao(certs, db, mostrar_todos=todos)
     contadores = obter_certificados_contador(db)
@@ -87,6 +96,7 @@ def _montar_payload_certificados(db: Session, todos: bool = False) -> dict:
         else None,
         "total_windows": len(certs),
         "mostrar_todos": todos,
+        "inventario_pendente": inventario_pendente,
         "empresas": [_serializar_empresa(e) for e in empresas],
     }
 
@@ -108,14 +118,14 @@ async def health():
 
 @router.get("/certificados")
 async def api_certificados(todos: bool = True, db: Session = Depends(get_db)):
-    return _montar_payload_certificados(db, todos=todos)
+    """Retorna inventário já persistido — sem varrer o repositório Windows."""
+    return _montar_payload_certificados(db, todos=todos, inventario=False)
 
 
 @router.post("/certificados/atualizar")
 async def api_atualizar_certificados(todos: bool = True, db: Session = Depends(get_db)):
-    invalidar_cache_certificados()
-    vincular_certificados_empresas(db, force_refresh=True)
-    return _montar_payload_certificados(db, todos=todos)
+    """Varre o Windows uma vez, sincroniza cache e devolve o inventário completo."""
+    return _montar_payload_certificados(db, todos=todos, inventario=True)
 
 
 @router.post("/certificados/{thumbprint}/marcar-contador")
