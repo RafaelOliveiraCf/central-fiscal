@@ -287,9 +287,14 @@ async def api_diagnostico(db: Session = Depends(get_db)):
 
 
 @router.post("/diagnostico/atualizar")
-async def api_atualizar_diagnostico(db: Session = Depends(get_db)):
-    invalidar_cache_certificados()
-    vincular_certificados_empresas(db, force_refresh=True)
+async def api_atualizar_diagnostico(
+    db: Session = Depends(get_db),
+    inventario: bool = False,
+):
+    """Atualiza diagnóstico; inventário Windows só com inventario=true."""
+    if inventario:
+        invalidar_cache_certificados()
+        vincular_certificados_empresas(db, force_refresh=True)
     return obter_diagnostico(db).para_dict()
 
 
