@@ -19,8 +19,8 @@
   {% if is_cloud %}
   <div class="alert alert-info page-alert-inline" id="painel-conectar-captura">
     <strong>Conector local necessário.</strong>
-      Execute <code>instalar-agente.bat</code> neste PC (ou <code>python scripts/instalar_agente.py start</code>) e clique em
-    <strong>Atualizar</strong> no diagnóstico abaixo (o clique libera o acesso ao localhost no Chrome).
+    Clique em <strong>Conectar</strong> no topo da página. Depois selecione as rotas e empresas e use
+    <strong>Iniciar consulta</strong> — a busca e o download rodam no agente deste PC.
   </div>
   {% endif %}
 
@@ -167,7 +167,7 @@
     </div>
 
     <div class="toolbar" style="margin-top:1rem">
-      <button type="submit" class="btn btn-primary" id="btn-iniciar" {% if not empresas_elegiveis %}disabled{% endif %}>Iniciar captura</button>
+      <button type="submit" class="btn btn-primary" id="btn-iniciar" {% if not empresas_elegiveis %}disabled{% endif %}>Iniciar consulta</button>
       <button type="button" class="btn btn-secondary" id="btn-pausar" hidden>Pausar</button>
       <button type="button" class="btn btn-secondary" id="btn-retomar" hidden>Retomar</button>
       <button type="button" class="btn btn-danger" id="btn-cancelar" hidden>Cancelar</button>
@@ -508,7 +508,10 @@
       atualizarCheckTodosTipos();
     });
   }
-  tipoDocChecks().forEach(c => c.addEventListener('change', atualizarCheckTodosTipos));
+  tipoDocChecks().forEach(c => c.addEventListener('change', () => {
+    atualizarCheckTodosTipos();
+    atualizarBotaoIniciar();
+  }));
   atualizarCheckTodosTipos();
 
   function atualizarCheckTodas() {
@@ -608,21 +611,35 @@
     atualizarBotaoIniciar();
   }
 
+  function conectorDisponivel() {
+    return !window.__IS_CLOUD__ || window.LocalBridge?.isConectorOnline?.();
+  }
+
+  function tiposSelecionados() {
+    return form.querySelectorAll('input[name^="tipos_"]:checked').length;
+  }
+
   function atualizarBotaoIniciar() {
     if (!btnIniciar || !temElegiveis) return;
     const marcados = empresaChecks().filter(c => c.checked).length;
-    const bloqueado = !diagnosticoPronto || marcados === 0;
+    const tiposOk = tiposSelecionados() > 0;
+    const conectorOk = conectorDisponivel();
+    const bloqueado = !conectorOk || marcados === 0 || !tiposOk;
     btnIniciar.disabled = bloqueado;
-    if (!diagnosticoPronto) {
-      btnIniciar.title = 'Corrija os problemas no diagnóstico antes de iniciar';
+    if (!conectorOk) {
+      btnIniciar.title = 'Conecte o agente local (botão Conectar no topo) antes de iniciar';
+    } else if (!tiposOk) {
+      btnIniciar.title = 'Selecione ao menos um tipo de documento';
     } else if (marcados === 0) {
       btnIniciar.title = 'Selecione ao menos uma empresa';
+    } else if (!diagnosticoPronto) {
+      btnIniciar.title = 'Há avisos no diagnóstico — a consulta usará só as rotas selecionadas';
     } else {
       btnIniciar.removeAttribute('title');
     }
   }
 
-  async function carregarDiagnostico(atualizarCertificados = false) {
+  async function carregarDiagnostico() {
     const btn = btnAtualizarDiagnostico;
     const labelOriginal = btn?.textContent || 'Atualizar';
     try {
@@ -630,10 +647,7 @@
         btn.disabled = true;
         btn.textContent = 'Atualizando…';
       }
-      const resp = await apiFetch(
-        atualizarCertificados ? '/api/sistema/diagnostico/atualizar' : '/api/sistema/diagnostico',
-        atualizarCertificados ? { method: 'POST' } : undefined,
-      );
+      const resp = await apiFetch('/api/sistema/diagnostico');
       if (!resp.ok) {
         throw new Error('Falha ao consultar diagnóstico');
       }
@@ -673,11 +687,23 @@
   btnAtualizarDiagnostico?.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    carregarDiagnostico(true);
+    carregarDiagnostico();
   });
   {% if not is_cloud %}
   carregarDiagnostico();
   {% endif %}
+
+  document.addEventListener('conector-status', (e) => {
+    if (!e.detail?.online) return;
+    const painelConectar = document.getElementById('painel-conectar-captura');
+    if (painelConectar) painelConectar.hidden = true;
+    carregarDiagnostico();
+    atualizarBotaoIniciar();
+  });
+
+  if (window.__IS_CLOUD__ && window.LocalBridge?.isConectorOnline?.()) {
+    carregarDiagnostico();
+  }
 
   function atualizarBotoes(status) {
     const executando = status === 'executando';
@@ -804,30 +830,49 @@
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     limparAlerta();
+    if (!conectorDisponivel()) {
+      mostrarAlerta('Conecte o agente local neste PC (botão Conectar) e tente novamente.');
+      window.LocalBridge?.mostrarToastPendente?.();
+      return;
+    }
     if (!empresaChecks().some(c => c.checked)) {
       mostrarAlerta('Selecione ao menos uma empresa para consultar.');
       return;
     }
-    const tiposMarcados = form.querySelectorAll(
-      'input[name^="tipos_"]:checked'
-    );
-    if (!tiposMarcados.length) {
+    if (!tiposSelecionados()) {
       mostrarAlerta('Selecione ao menos um tipo de documento.');
       return;
     }
-    const fd = new FormData(form);
-    const resp = await apiFetch('/captura/iniciar', { method: 'POST', body: fd });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      mostrarAlerta(data.detail || 'Não foi possível iniciar a captura.');
-      return;
+    const labelIniciar = btnIniciar?.textContent || 'Iniciar consulta';
+    if (btnIniciar) {
+      btnIniciar.disabled = true;
+      btnIniciar.textContent = 'Iniciando…';
     }
-    if (data.avisos && data.avisos.length) {
-      mostrarAviso(data.avisos.join(' '));
+    try {
+      const fd = new FormData(form);
+      const resp = await apiFetch('/captura/iniciar', { method: 'POST', body: fd });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        mostrarAlerta(data.detail || 'Não foi possível iniciar a consulta.');
+        return;
+      }
+      if (data.avisos && data.avisos.length) {
+        mostrarAviso(data.avisos.join(' '));
+      }
+      painel.hidden = false;
+      conectarProgresso(true);
+      const status = await apiFetch('/captura/status').then(r => r.json());
+      renderStatus(status);
+    } catch (err) {
+      mostrarAlerta(
+        err?.message && err.message !== 'Failed to fetch'
+          ? err.message
+          : 'Não foi possível falar com o agente local. Verifique se está online.',
+      );
+    } finally {
+      if (btnIniciar) btnIniciar.textContent = labelIniciar;
+      atualizarBotaoIniciar();
     }
-    conectarProgresso(true);
-    const status = await apiFetch('/captura/status').then(r => r.json());
-    renderStatus(status);
   });
 
   btnPausar.addEventListener('click', () => postAcao('/captura/pausar'));
@@ -845,9 +890,10 @@
   {% endif %}
   {% elif is_cloud %}
   if (diagnosticoResumoCurto) {
-    diagnosticoResumoCurto.textContent = 'Clique em Atualizar para conectar ao agente local.';
+    diagnosticoResumoCurto.textContent = window.LocalBridge?.isConectorOnline?.()
+      ? 'Carregando diagnóstico do agente…'
+      : 'Conecte o agente local (botão Conectar) para iniciar a consulta.';
   }
-  diagnosticoPronto = false;
   atualizarBotaoIniciar();
   {% endif %}
 </script>
