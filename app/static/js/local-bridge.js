@@ -6,9 +6,22 @@
   let conectorOnline = false;
   let lnaConcedido = false;
   let monitorTimer = null;
+  let agentBaseAtivo = '';
 
   function agentUrl() {
-    return (window.__LOCAL_AGENT_URL__ || DEFAULT_AGENT_URL).replace(/\/$/, '');
+    return (agentBaseAtivo || window.__LOCAL_AGENT_URL__ || DEFAULT_AGENT_URL).replace(/\/$/, '');
+  }
+
+  function candidatosAgentUrl() {
+    const urls = [
+      agentBaseAtivo,
+      window.__LOCAL_AGENT_URL__,
+      DEFAULT_AGENT_URL,
+      'http://localhost:8765',
+    ]
+      .filter(Boolean)
+      .map((u) => String(u).replace(/\/$/, ''));
+    return [...new Set(urls)];
   }
 
   function isHealthPath(path) {
@@ -16,23 +29,57 @@
     return base === HEALTH_PATH;
   }
 
+  function fetchOptsBase(options) {
+    const opts = Object.assign({ mode: 'cors', credentials: 'omit' }, options || {});
+    try {
+      opts.targetAddressSpace = 'loopback';
+    } catch (_err) {
+      /* navegador sem suporte a LNA */
+    }
+    return opts;
+  }
+
+  function montarPath(path, incluirUsuario) {
+    let urlPath = path;
+    if (!incluirUsuario || isHealthPath(path)) {
+      return urlPath;
+    }
+    const uid = window.__USER_ID__ != null ? String(window.__USER_ID__) : '';
+    if (!uid) {
+      throw new Error('Sessão sem usuário. Faça login novamente no site na nuvem.');
+    }
+    const sep = urlPath.includes('?') ? '&' : '?';
+    return urlPath + sep + 'x-usuario-id=' + encodeURIComponent(uid);
+  }
+
+  async function fetchAgente(base, path, options, incluirUsuario) {
+    const urlPath = montarPath(path, incluirUsuario);
+    const opts = fetchOptsBase(options);
+    return fetch(base + urlPath, opts);
+  }
+
   /**
    * Fetch direto para localhost.
    * Primeira conexão: chamar em handler de clique (gesto do usuário — LNA do Chrome).
    */
-  function localFetch(path, options) {
-    const opts = Object.assign({ mode: 'cors', credentials: 'omit' }, options || {});
-    opts.targetAddressSpace = 'loopback';
-    let urlPath = path;
-    const uid = window.__USER_ID__ != null ? String(window.__USER_ID__) : '';
-    if (!uid && !isHealthPath(path)) {
-      return Promise.reject(new Error('Sessão sem usuário. Faça login novamente no site na nuvem.'));
+  async function localFetch(path, options) {
+    const incluirUsuario = !isHealthPath(path);
+    let lastError = null;
+
+    for (const base of candidatosAgentUrl()) {
+      try {
+        const resp = await fetchAgente(base, path, options, incluirUsuario);
+        if (resp.ok || !isHealthPath(path)) {
+          agentBaseAtivo = base;
+          return resp;
+        }
+        lastError = new Error('Health retornou HTTP ' + resp.status);
+      } catch (err) {
+        lastError = err;
+      }
     }
-    if (uid) {
-      const sep = urlPath.includes('?') ? '&' : '?';
-      urlPath = urlPath + sep + 'x-usuario-id=' + encodeURIComponent(uid);
-    }
-    return fetch(agentUrl() + urlPath, opts);
+
+    throw lastError || new Error('Conector local indisponível');
   }
 
   function url(path) {
@@ -70,16 +117,14 @@
     if (online) online.hidden = false;
   }
 
-  function mostrarBannerPendente() {
+  function atualizarBanner(msgHtml) {
     const offline = document.getElementById('conector-offline-banner');
     const online = document.getElementById('conector-online-banner');
     const msg = document.getElementById('conector-banner-msg');
     const btn = document.getElementById('btn-conectar-local');
     if (online) online.hidden = true;
     if (offline) offline.hidden = false;
-    if (msg) {
-      msg.innerHTML = '<strong>Conecte este PC ao site.</strong> Se <code>status-agente.bat</code> mostra <em>online</em>, clique em <strong>Conectar</strong> para o Chrome autorizar o acesso ao agente local.';
-    }
+    if (msg) msg.innerHTML = msgHtml;
     if (btn) {
       btn.hidden = false;
       btn.disabled = false;
@@ -87,21 +132,37 @@
     }
   }
 
+  function mostrarBannerPendente() {
+    atualizarBanner(
+      '<strong>Conecte este PC ao site.</strong> Se <code>status-agente.bat</code> mostra <em>online</em>, clique em <strong>Conectar</strong> para o Chrome autorizar o acesso ao agente local.',
+    );
+  }
+
   function mostrarBannerConector() {
-    const offline = document.getElementById('conector-offline-banner');
-    const online = document.getElementById('conector-online-banner');
-    const msg = document.getElementById('conector-banner-msg');
-    const btn = document.getElementById('btn-conectar-local');
-    if (online) online.hidden = true;
-    if (offline) offline.hidden = false;
-    if (msg) {
-      msg.innerHTML = '<strong>Conector local offline.</strong> Execute <code>status-agente.bat</code> ou <code>python scripts/instalar_agente.py start</code> neste PC. Depois clique em <strong>Conectar</strong>.';
+    atualizarBanner(
+      '<strong>Conector local offline.</strong> Execute <code>status-agente.bat</code> ou <code>python scripts/instalar_agente.py start</code> neste PC. Depois clique em <strong>Conectar</strong>.',
+    );
+  }
+
+  function mostrarBannerFalhaConexao(detalhe) {
+    const extra = detalhe
+      ? '<br><span class="text-muted">' + detalhe + '</span>'
+      : '';
+    atualizarBanner(
+      '<strong>Não foi possível conectar ao agente.</strong> Se <code>status-agente.bat</code> mostra <em>online</em>, o Chrome pode ter bloqueado a rede local. Clique no <strong>cadeado</strong> na barra de endereço → <strong>Configurações do site</strong> → <strong>Rede local</strong> → <strong>Permitir</strong>, depois clique em <strong>Conectar</strong> novamente.' +
+        extra,
+    );
+  }
+
+  function descreverErroConexao(err) {
+    const msg = err && err.message ? String(err.message) : String(err || '');
+    if (/failed to fetch|networkerror|network error/i.test(msg)) {
+      return 'O navegador bloqueou a requisição (rede local ou CORS). Verifique a permissão de rede local do site.';
     }
-    if (btn) {
-      btn.hidden = false;
-      btn.disabled = false;
-      btn.textContent = 'Conectar';
+    if (/aborterror/i.test(msg)) {
+      return 'Requisição cancelada pelo navegador.';
     }
+    return msg || 'Erro desconhecido ao conectar.';
   }
 
   function definirStatusConector(online) {
@@ -151,22 +212,31 @@
       btn.disabled = true;
       btn.textContent = 'Conectando…';
     }
+
+    let lastError = null;
     try {
-      const resp = await localFetch(HEALTH_PATH, { method: 'GET' });
-      if (resp.ok) {
-        lnaConcedido = true;
-        definirStatusConector(true);
-        return true;
+      for (const base of candidatosAgentUrl()) {
+        try {
+          const resp = await fetchAgente(base, HEALTH_PATH, { method: 'GET' }, false);
+          if (resp.ok) {
+            agentBaseAtivo = base;
+            lnaConcedido = true;
+            definirStatusConector(true);
+            return true;
+          }
+          lastError = new Error('Health retornou HTTP ' + resp.status);
+        } catch (err) {
+          lastError = err;
+        }
       }
-    } catch (_err) {
-      /* falha */
     } finally {
       if (btn) {
         btn.disabled = false;
         btn.textContent = label;
       }
     }
-    mostrarBannerConector();
+
+    mostrarBannerFalhaConexao(descreverErroConexao(lastError));
     return false;
   }
 
@@ -199,6 +269,7 @@
     esconderBannerConector,
     mostrarBannerConector,
     mostrarBannerPendente,
+    mostrarBannerFalhaConexao,
     verificarConector,
     conectarComGesto,
     iniciarMonitorConector,

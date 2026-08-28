@@ -2,7 +2,6 @@ from contextlib import asynccontextmanager
 import re
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -51,35 +50,39 @@ class LnaPermissionsMiddleware(BaseHTTPMiddleware):
 class AgentCorsMiddleware(BaseHTTPMiddleware):
     """CORS + Private Network Access para o site na nuvem falar com o conector local."""
 
-    _ORIGIN_RE = re.compile(r"^https://.*\.onrender\.com$")
+    _ORIGIN_RE = re.compile(r"^https://[a-z0-9-]+\.onrender\.com$", re.IGNORECASE)
 
     def _origem_permitida(self, origin: str) -> bool:
         if not origin:
             return False
-        if origin == CLOUD_ORIGIN:
+        if origin.rstrip("/") == CLOUD_ORIGIN.rstrip("/"):
             return True
         return bool(self._ORIGIN_RE.match(origin))
+
+    def _aplicar_cors(self, response: Response, origin: str) -> None:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Vary"] = "Origin"
+        response.headers["Access-Control-Allow-Private-Network"] = "true"
 
     async def dispatch(self, request: Request, call_next):
         origin = request.headers.get("origin", "")
 
-        if request.method == "OPTIONS" and self._origem_permitida(origin):
+        if request.method == "OPTIONS":
+            if not self._origem_permitida(origin):
+                return Response(status_code=403)
             requested = request.headers.get("access-control-request-headers", "")
             allow_headers = requested or "Content-Type, X-Usuario-Id, x-usuario-id"
             response = Response(status_code=204)
-            response.headers["Access-Control-Allow-Origin"] = origin
+            self._aplicar_cors(response, origin)
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
             response.headers["Access-Control-Allow-Headers"] = allow_headers
             response.headers["Access-Control-Max-Age"] = "86400"
-            response.headers["Access-Control-Allow-Private-Network"] = "true"
             return response
 
         response = await call_next(request)
 
         if self._origem_permitida(origin):
-            response.headers["Access-Control-Allow-Origin"] = origin
-            response.headers["Vary"] = "Origin"
-            response.headers["Access-Control-Allow-Private-Network"] = "true"
+            self._aplicar_cors(response, origin)
 
         return response
 
@@ -100,19 +103,7 @@ if RUNTIME_MODE == "cloud":
 
 if RUNTIME_MODE == "agent":
     app.add_middleware(UsuarioContextMiddleware)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origin_regex=r"https://.*\.onrender\.com",
-        allow_origins=[
-            CLOUD_ORIGIN,
-            "http://localhost:8000",
-            "http://127.0.0.1:8000",
-        ],
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-    # Por último = roda primeiro: OPTIONS com Private Network Access antes do CORSMiddleware.
+    # Único middleware CORS no agente — inclui Private Network Access (Chrome LNA).
     app.add_middleware(AgentCorsMiddleware)
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
