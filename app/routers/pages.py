@@ -566,7 +566,7 @@ async def pagina_captura(request: Request, db: Session = Depends(get_db)):
     empresas_elegiveis = listar_empresas_elegiveis(db)
     job_ativo = None
     status_inicial = None
-    if RUNTIME_MODE == "full":
+    if RUNTIME_MODE in ("full", "cloud"):
         job_ativo = engine.obter_job_ativo(db)
         if job_ativo:
             status_inicial = engine._status_payload(db, job_ativo.id)
