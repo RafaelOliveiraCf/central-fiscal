@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+import asyncio
+import logging
 import re
 
 from fastapi import FastAPI
@@ -17,8 +19,10 @@ from app.middleware.usuario_context import UsuarioContextMiddleware
 from app.routers import auth, captura, dashboard, local_agent, pages, relatorios, sistema
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
+logger = logging.getLogger(__name__)
+
+
+def _startup_sync() -> None:
     init_db()
     if RUNTIME_MODE in ("full", "agent"):
         from app.services.captura.engine import engine
@@ -28,6 +32,22 @@ async def lifespan(app: FastAPI):
             engine.finalizar_jobs_orfaos(db)
         finally:
             db.close()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if RUNTIME_MODE == "cloud":
+
+        async def _init_background() -> None:
+            try:
+                await asyncio.to_thread(_startup_sync)
+                logger.info("init_db concluído (cloud)")
+            except Exception:
+                logger.exception("init_db falhou (cloud)")
+
+        asyncio.create_task(_init_background())
+    else:
+        await asyncio.to_thread(_startup_sync)
     yield
 
 
@@ -37,6 +57,12 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+
+@app.get("/health")
+async def health_check():
+    """Health check para Render — sem autenticação e sem dependência de init_db."""
+    return {"ok": True, "mode": RUNTIME_MODE}
 
 
 class LnaPermissionsMiddleware(BaseHTTPMiddleware):
