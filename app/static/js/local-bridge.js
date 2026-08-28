@@ -4,6 +4,7 @@
   const MONITOR_INTERVAL_MS = 8000;
 
   let conectorOnline = false;
+  let lnaConcedido = false;
   let monitorTimer = null;
 
   function agentUrl() {
@@ -17,8 +18,7 @@
 
   /**
    * Fetch direto para localhost.
-   * Certificados/captura: chamar só em handler de clique (gesto do usuário — LNA do Chrome).
-   * Usa x-usuario-id na query (sem header customizado) para evitar preflight CORS.
+   * Primeira conexão: chamar em handler de clique (gesto do usuário — LNA do Chrome).
    */
   function localFetch(path, options) {
     const opts = Object.assign({ mode: 'cors', credentials: 'omit' }, options || {});
@@ -54,13 +54,10 @@
     return agentUrl() + '/local' + path;
   }
 
-  async function apiFetch(path, options, gestoUsuario) {
+  async function apiFetch(path, options) {
     const resolved = url(path);
     if (resolved.startsWith('http')) {
       const localPath = resolved.slice(agentUrl().length);
-      if (gestoUsuario) {
-        return localFetch(localPath, options);
-      }
       return localFetch(localPath, options);
     }
     return fetch(resolved, options);
@@ -73,11 +70,38 @@
     if (online) online.hidden = false;
   }
 
+  function mostrarBannerPendente() {
+    const offline = document.getElementById('conector-offline-banner');
+    const online = document.getElementById('conector-online-banner');
+    const msg = document.getElementById('conector-banner-msg');
+    const btn = document.getElementById('btn-conectar-local');
+    if (online) online.hidden = true;
+    if (offline) offline.hidden = false;
+    if (msg) {
+      msg.innerHTML = '<strong>Conecte este PC ao site.</strong> Se <code>status-agente.bat</code> mostra <em>online</em>, clique em <strong>Conectar</strong> para o Chrome autorizar o acesso ao agente local.';
+    }
+    if (btn) {
+      btn.hidden = false;
+      btn.disabled = false;
+      btn.textContent = 'Conectar';
+    }
+  }
+
   function mostrarBannerConector() {
     const offline = document.getElementById('conector-offline-banner');
     const online = document.getElementById('conector-online-banner');
-    if (offline) offline.hidden = false;
+    const msg = document.getElementById('conector-banner-msg');
+    const btn = document.getElementById('btn-conectar-local');
     if (online) online.hidden = true;
+    if (offline) offline.hidden = false;
+    if (msg) {
+      msg.innerHTML = '<strong>Conector local offline.</strong> Execute <code>status-agente.bat</code> ou <code>python scripts/instalar_agente.py start</code> neste PC. Depois clique em <strong>Conectar</strong>.';
+    }
+    if (btn) {
+      btn.hidden = false;
+      btn.disabled = false;
+      btn.textContent = 'Conectar';
+    }
   }
 
   function definirStatusConector(online) {
@@ -101,17 +125,48 @@
       return false;
     }
 
-    // Somente CORS com resposta legível — no-cors gerava falso positivo (online sem agente).
     try {
       const resp = await localFetch(HEALTH_PATH, { method: 'GET' });
       if (resp.ok) {
+        lnaConcedido = true;
         definirStatusConector(true);
         return true;
       }
     } catch (_err) {
-      /* conector inacessível ou LNA ainda não concedido */
+      /* LNA não concedido ou agente parado */
     }
-    definirStatusConector(false);
+
+    if (lnaConcedido) {
+      definirStatusConector(false);
+    } else {
+      mostrarBannerPendente();
+    }
+    return false;
+  }
+
+  async function conectarComGesto() {
+    const btn = document.getElementById('btn-conectar-local');
+    const label = btn?.textContent || 'Conectar';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Conectando…';
+    }
+    try {
+      const resp = await localFetch(HEALTH_PATH, { method: 'GET' });
+      if (resp.ok) {
+        lnaConcedido = true;
+        definirStatusConector(true);
+        return true;
+      }
+    } catch (_err) {
+      /* falha */
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = label;
+      }
+    }
+    mostrarBannerConector();
     return false;
   }
 
@@ -119,10 +174,18 @@
     if (!window.__IS_CLOUD__ || monitorTimer) {
       return;
     }
-    verificarConector();
-    monitorTimer = window.setInterval(verificarConector, MONITOR_INTERVAL_MS);
+    mostrarBannerPendente();
+    document.getElementById('btn-conectar-local')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      conectarComGesto();
+    });
+    monitorTimer = window.setInterval(() => {
+      if (lnaConcedido) {
+        verificarConector();
+      }
+    }, MONITOR_INTERVAL_MS);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && lnaConcedido) {
         verificarConector();
       }
     });
@@ -135,7 +198,9 @@
     apiFetch,
     esconderBannerConector,
     mostrarBannerConector,
+    mostrarBannerPendente,
     verificarConector,
+    conectarComGesto,
     iniciarMonitorConector,
     isConectorOnline: () => conectorOnline,
   };

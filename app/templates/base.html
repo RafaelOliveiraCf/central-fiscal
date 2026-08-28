@@ -36,10 +36,15 @@
         <strong>Conector local online.</strong>
         Este PC está conectado ao Central Fiscal na nuvem.
       </div>
-      <div class="alert alert-info page-alert-inline" id="conector-offline-banner" role="status" hidden>
-        <strong>Conector local offline.</strong>
-        O agente deve iniciar automaticamente com o Windows após <code>instalar-agente.bat</code>.
-        Se necessário, execute <code>python scripts/instalar_agente.py start</code> neste PC.
+      <div class="alert alert-info page-alert-inline" id="conector-offline-banner" role="status">
+        <span id="conector-banner-msg">
+          <strong>Conecte este PC ao site.</strong>
+          Se <code>status-agente.bat</code> mostra <em>online</em>, clique em
+          <strong>Conectar</strong> para o Chrome autorizar o acesso ao agente local.
+        </span>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-conectar-local" style="margin-left:0.75rem;vertical-align:middle">
+          Conectar
+        </button>
       </div>
       {% endif %}
       {% block content %}{% endblock %}
@@ -52,10 +57,10 @@
     {% set uid = request.session.get('user_id') %}
     {% if uid %}window.__USER_ID__ = {{ uid | tojson }};{% endif %}
   </script>
-  <script src="/static/js/local-bridge.js?v=10"></script>
+  <script src="/static/js/local-bridge.js?v=11"></script>
   {% else %}
   <script>window.__IS_CLOUD__ = false;</script>
-  <script src="/static/js/local-bridge.js?v=10"></script>
+  <script src="/static/js/local-bridge.js?v=11"></script>
   {% endif %}
   {% block scripts %}{% endblock %}
 </body>
