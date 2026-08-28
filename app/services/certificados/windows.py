@@ -260,12 +260,13 @@ def sincronizar_certificados(db: Session, force_refresh: bool = False) -> list[C
 
 
 def marcar_como_contador(db: Session, thumbprint: str) -> tuple[bool, str]:
+    thumbprint = (thumbprint or "").replace(" ", "").upper()
     cache = certificados_cache_query(db).filter_by(thumbprint=thumbprint).first()
     if not cache:
-        sincronizar_certificados(db, force_refresh=True)
-        cache = certificados_cache_query(db).filter_by(thumbprint=thumbprint).first()
-    if not cache:
-        return False, "Certificado não encontrado."
+        return (
+            False,
+            "Certificado não encontrado no inventário. Clique em Atualizar certificados no site.",
+        )
 
     if cache.e_contador:
         return True, "Certificado já está marcado como contador."
@@ -282,6 +283,7 @@ def marcar_como_contador(db: Session, thumbprint: str) -> tuple[bool, str]:
 
 
 def desmarcar_contador(db: Session, thumbprint: str) -> tuple[bool, str]:
+    thumbprint = (thumbprint or "").replace(" ", "").upper()
     cache = certificados_cache_query(db).filter_by(thumbprint=thumbprint).first()
     if not cache:
         return False, "Certificado não encontrado."
