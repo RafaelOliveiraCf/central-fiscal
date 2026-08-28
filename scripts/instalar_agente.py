@@ -148,10 +148,46 @@ def _garantir_env() -> None:
             _definir_env("AGENT_USE_LOCAL_DB", "1")
 
 
+def _bat_servico() -> Path:
+    return ROOT / "scripts" / "agente-servico.bat"
+
+
 def _comando_tarefa() -> str:
-    pythonw = _venv_pythonw()
-    runner = ROOT / "scripts" / "agent_service_runner.py"
-    return f"\"{pythonw}\" \"{runner}\""
+    return str(_bat_servico())
+
+
+def _registrar_startup_pasta() -> None:
+    appdata = os.environ.get("APPDATA", "").strip()
+    if not appdata:
+        return
+    startup = Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+    if not startup.is_dir():
+        return
+    launcher = startup / "CentralFiscalAgent.bat"
+    bat = _bat_servico()
+    launcher.write_text(
+        f'@echo off\r\ncall "{bat}"\r\n',
+        encoding="utf-8",
+    )
+    print(f"Atalho de inicialização: {launcher}")
+
+
+def _remover_startup_pasta() -> None:
+    appdata = os.environ.get("APPDATA", "").strip()
+    if not appdata:
+        return
+    launcher = (
+        Path(appdata)
+        / "Microsoft"
+        / "Windows"
+        / "Start Menu"
+        / "Programs"
+        / "Startup"
+        / "CentralFiscalAgent.bat"
+    )
+    if launcher.is_file():
+        launcher.unlink()
+        print(f"Removido: {launcher}")
 
 
 def _tarefa_existe() -> bool:
@@ -166,42 +202,89 @@ def _tarefa_existe() -> bool:
 
 
 def _registrar_tarefa() -> None:
-    comando = _comando_tarefa()
-    args = [
-        "schtasks",
-        "/Create",
-        "/TN",
-        TASK_NAME,
-        "/TR",
-        comando,
-        "/SC",
-        "ONLOGON",
-        "/RL",
-        "LIMITED",
-        "/F",
-    ]
-    print("Registrando início automático no login do Windows...")
-    subprocess.run(args, cwd=ROOT, check=True)
+    bat = _bat_servico()
+    if not bat.is_file():
+        raise FileNotFoundError(f"Script do serviço não encontrado: {bat}")
+
+    raiz = str(ROOT).replace("'", "''")
+    bat_esc = str(bat).replace("'", "''")
+    nome = TASK_NAME.replace("'", "''")
+
+    ps_script = f"""
+$ErrorActionPreference = 'Stop'
+$action = New-ScheduledTaskAction -Execute '{bat_esc}' -WorkingDirectory '{raiz}'
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$trigger.Delay = 'PT30S'
+$settings = New-ScheduledTaskSettingsSet `
+  -AllowStartIfOnBatteries `
+  -DontStopIfGoingOnBatteries `
+  -StartWhenAvailable `
+  -RestartCount 10 `
+  -RestartInterval (New-TimeSpan -Minutes 1) `
+  -ExecutionTimeLimit ([TimeSpan]::Zero)
+Register-ScheduledTask -TaskName '{nome}' -Action $action -Trigger $trigger -Settings $settings `
+  -Description 'Agente local Central Fiscal (porta 8765)' -Force | Out-Null
+"""
+    print("Registrando início automático no login do Windows (aguarda 30s após logon)...")
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return
+    except subprocess.CalledProcessError as exc:
+        print("AVISO: PowerShell falhou, tentando schtasks...")
+        if exc.stderr:
+            print(exc.stderr.strip())
+
+    subprocess.run(
+        [
+            "schtasks",
+            "/Create",
+            "/TN",
+            TASK_NAME,
+            "/TR",
+            f'"{bat}"',
+            "/SC",
+            "ONLOGON",
+            "/DELAY",
+            "0000:30",
+            "/RL",
+            "LIMITED",
+            "/F",
+        ],
+        cwd=ROOT,
+        check=True,
+    )
 
 
 def _remover_tarefa() -> None:
-    if not _tarefa_existe():
+    if _tarefa_existe():
+        subprocess.run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"], check=True)
+        print(f"Tarefa '{TASK_NAME}' removida.")
+    else:
         print("Nenhuma tarefa agendada encontrada.")
-        return
-    subprocess.run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"], check=True)
-    print(f"Tarefa '{TASK_NAME}' removida.")
+
+
+def _iniciar_agente_agora() -> None:
+    bat = _bat_servico()
+    if not bat.is_file():
+        raise FileNotFoundError(f"Script do serviço não encontrado: {bat}")
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    subprocess.Popen(
+        ["cmd.exe", "/c", str(bat)],
+        cwd=ROOT,
+        creationflags=flags,
+    )
 
 
 def _iniciar_tarefa() -> None:
     if _tarefa_existe():
         subprocess.run(["schtasks", "/Run", "/TN", TASK_NAME], check=False)
-    else:
-        pythonw = _venv_pythonw()
-        subprocess.Popen(
-            [str(pythonw), str(ROOT / "scripts" / "agent_service_runner.py")],
-            cwd=ROOT,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-        )
+    _iniciar_agente_agora()
 
 
 def _porta_ativa(porta: int) -> bool:
@@ -232,6 +315,7 @@ def cmd_install() -> int:
     (ROOT / "data").mkdir(exist_ok=True)
 
     _registrar_tarefa()
+    _registrar_startup_pasta()
     print("")
     print("Iniciando agente...")
     _iniciar_tarefa()
@@ -251,9 +335,10 @@ def cmd_install() -> int:
 
     print("")
     print("Instalação concluída.")
-    print(f"  • Inicia automaticamente ao ligar o PC (tarefa: {TASK_NAME})")
+    print(f"  • Inicia automaticamente ao ligar o PC (tarefa: {TASK_NAME} + pasta Inicializar)")
     print(f"  • Site na nuvem: {_ler_env('CLOUD_ORIGIN') or DEFAULT_CLOUD}")
-    print("  • Abra o site, faça login e clique em Atualizar certificados")
+    print("  • Não é necessário abrir iniciar.bat — o agente roda em segundo plano")
+    print("  • Diagnóstico: python scripts/instalar_agente.py status")
     print(f"  • Para remover: python scripts/instalar_agente.py uninstall")
     return 0
 
@@ -261,7 +346,16 @@ def cmd_install() -> int:
 def cmd_uninstall() -> int:
     _exigir_windows()
     _remover_tarefa()
+    _remover_startup_pasta()
     return 0
+
+
+def _tail_log(linhas: int = 12) -> str:
+    log = ROOT / "data" / "agente-servico.log"
+    if not log.is_file():
+        return ""
+    texto = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    return "\n".join(texto[-linhas:])
 
 
 def cmd_status() -> int:
@@ -269,20 +363,37 @@ def cmd_status() -> int:
     porta = int(_ler_env("AGENT_PORT") or DEFAULT_PORT)
     tarefa = _tarefa_existe()
     ativo = _health_ok(porta)
+    startup = (
+        Path(os.environ.get("APPDATA", ""))
+        / "Microsoft"
+        / "Windows"
+        / "Start Menu"
+        / "Programs"
+        / "Startup"
+        / "CentralFiscalAgent.bat"
+    )
 
     print(f"Tarefa agendada ({TASK_NAME}): {'sim' if tarefa else 'não'}")
+    print(f"Pasta Inicializar: {'sim' if startup.is_file() else 'não'}")
     print(f"Conector http://127.0.0.1:{porta}: {'online' if ativo else 'offline'}")
     print(f"Log: {ROOT / 'data' / 'agente-servico.log'}")
+    if not ativo:
+        trecho = _tail_log()
+        if trecho:
+            print("")
+            print("Últimas linhas do log:")
+            print(trecho)
+        print("")
+        print("Para iniciar agora: python scripts/instalar_agente.py start")
     return 0 if ativo else 1
 
 
 def cmd_start() -> int:
     _exigir_windows()
-    venv_py = _venv_python()
-    if not venv_py.is_file():
+    if not _venv_python().is_file():
         print("ERRO: execute install primeiro.")
         return 1
-    _iniciar_tarefa()
+    _iniciar_agente_agora()
     porta = int(_ler_env("AGENT_PORT") or DEFAULT_PORT)
     for _ in range(10):
         if _health_ok(porta):

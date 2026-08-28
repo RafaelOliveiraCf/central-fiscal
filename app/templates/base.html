@@ -38,8 +38,8 @@
       </div>
       <div class="alert alert-info page-alert-inline" id="conector-offline-banner" role="status" hidden>
         <strong>Conector local offline.</strong>
-        Execute <code>iniciar.bat</code> neste PC para certificados, captura e relatórios.
-        O site na nuvem detectará o conector automaticamente quando estiver ativo.
+        O agente deve iniciar automaticamente com o Windows após <code>instalar-agente.bat</code>.
+        Se necessário, execute <code>python scripts/instalar_agente.py start</code> neste PC.
       </div>
       {% endif %}
       {% block content %}{% endblock %}

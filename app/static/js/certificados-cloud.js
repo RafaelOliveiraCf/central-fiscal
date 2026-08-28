@@ -185,7 +185,7 @@
             ? err.message
             : conectorOk
               ? 'O conector respondeu, mas a lista de certificados falhou. Clique em Atualizar certificados.'
-              : 'Execute iniciar.bat neste PC e clique em Atualizar certificados. '
+              : 'Execute instalar-agente.bat neste PC (ou python scripts/instalar_agente.py start) e clique em Atualizar certificados. '
                 + 'O Chrome deve exibir um pedido de permissão de rede local — aceite para continuar.',
         );
       })
