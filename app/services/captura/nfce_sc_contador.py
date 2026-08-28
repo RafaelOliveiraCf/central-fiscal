@@ -28,6 +28,7 @@ from app.services.captura.dist_contador import (
     tem_mais_lotes_sc,
     tratar_cstat_sc,
 )
+from app.services.captura.resumo_sefaz import ConsultaSefazResumo, registrar_consulta_sefaz
 from app.services.captura.utils import (
     DocumentoBaixado,
     competencia_de_data,
@@ -175,6 +176,7 @@ def capturar_nfce_sc_empresa(
     on_progress: Callable[[str], None] | None = None,
     on_documento: Callable[[DocumentoBaixado], None] | None = None,
     on_pulado: Callable[[str | None], None] | None = None,
+    resumos_sefaz: list[ConsultaSefazResumo] | None = None,
 ) -> list[DocumentoBaixado]:
     from app.services.empresas.contador import executar_com_fallback_contador
 
@@ -187,6 +189,7 @@ def capturar_nfce_sc_empresa(
         on_progress=on_progress,
         on_documento=on_documento,
         on_pulado=on_pulado,
+        resumos_sefaz=resumos_sefaz,
     )
 
 
@@ -199,6 +202,7 @@ def _capturar_nfce_sc_empresa(
     on_progress: Callable[[str], None] | None = None,
     on_documento: Callable[[DocumentoBaixado], None] | None = None,
     on_pulado: Callable[[str | None], None] | None = None,
+    resumos_sefaz: list[ConsultaSefazResumo] | None = None,
 ) -> list[DocumentoBaixado]:
     """Download NFC-e (mod. 65) SC — SEF-SC BT 2026-001."""
     if not thumbprint:
@@ -219,6 +223,14 @@ def _capturar_nfce_sc_empresa(
                     on_progress(f"SC NFC-e ({ator_label}) NSU {ult_nsu}…")
                 lote = _consultar_lote(client, cnpj, ator, ult_nsu, headers)
                 lotes += 1
+                registrar_consulta_sefaz(
+                    resumos_sefaz,
+                    rota=f"SC NFC-e ({ator_label})",
+                    cstat=lote.cstat,
+                    motivo=lote.motivo,
+                    docs_retornados=len(lote.docs),
+                    ult_nsu=lote.ult_nsu_ret or lote.ult_nsu,
+                )
 
                 prox = proximo_nsu_contador(lote)
                 if prox:
