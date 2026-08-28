@@ -16,13 +16,21 @@
     </p>
   </header>
 
-  <section class="dashboard-panel diagnostico-panel" id="painel-diagnostico" hidden>
+  {% if is_cloud %}
+  <div class="alert alert-info page-alert-inline" id="painel-conectar-captura">
+    <strong>Conector local necessário.</strong>
+    Execute <code>instalar-agente.bat</code> neste PC e clique em
+    <strong>Atualizar</strong> no diagnóstico abaixo (o clique libera o acesso ao localhost no Chrome).
+  </div>
+  {% endif %}
+
+  <section class="dashboard-panel diagnostico-panel" id="painel-diagnostico"{% if is_cloud %} {% else %} hidden{% endif %}>
     <details class="diagnostico-details" id="diagnostico-details">
       <summary class="diagnostico-bar">
         <span class="diagnostico-led" id="diagnostico-led" aria-hidden="true"></span>
         <span class="diagnostico-bar-main">
           <span class="diagnostico-bar-titulo">Diagnóstico do sistema</span>
-          <span class="diagnostico-resumo-curto" id="diagnostico-resumo-curto">Verificando ambiente…</span>
+          <span class="diagnostico-resumo-curto" id="diagnostico-resumo-curto">{% if is_cloud %}Clique em Atualizar para conectar ao agente local{% else %}Verificando ambiente…{% endif %}</span>
         </span>
         <span class="diagnostico-chips" id="diagnostico-chips"></span>
         <span class="diagnostico-chevron" aria-hidden="true"></span>
@@ -456,7 +464,7 @@
   let eventSource = null;
   let pollTimer = null;
   const temElegiveis = {{ 'true' if empresas_elegiveis else 'false' }};
-  let diagnosticoPronto = true;
+  let diagnosticoPronto = {{ 'false' if is_cloud else 'true' }};
 
   function pararPolling() {
     if (pollTimer) {
@@ -626,12 +634,34 @@
         atualizarCertificados ? '/api/sistema/diagnostico/atualizar' : '/api/sistema/diagnostico',
         atualizarCertificados ? { method: 'POST' } : undefined,
       );
+      if (!resp.ok) {
+        throw new Error('Falha ao consultar diagnóstico');
+      }
       const data = await resp.json();
       renderDiagnostico(data);
+      if (window.__IS_CLOUD__) {
+        const painelConectar = document.getElementById('painel-conectar-captura');
+        if (painelConectar && window.LocalBridge?.isConectorOnline?.()) {
+          painelConectar.hidden = true;
+        }
+        try {
+          const status = await apiFetch('/captura/status').then((r) => r.json());
+          if (status?.job) {
+            renderStatus(status);
+            if (['executando', 'pausado'].includes(status.job.status)) {
+              conectarProgresso(true);
+            }
+          }
+        } catch (_e) { /* status opcional */ }
+      }
     } catch (e) {
       if (diagnosticoResumoCurto) {
-        diagnosticoResumoCurto.textContent = 'Não foi possível carregar o diagnóstico.';
+        diagnosticoResumoCurto.textContent = window.__IS_CLOUD__
+          ? 'Não foi possível conectar ao agente local. Execute instalar-agente.bat neste PC.'
+          : 'Não foi possível carregar o diagnóstico.';
       }
+      diagnosticoPronto = false;
+      atualizarBotaoIniciar();
     } finally {
       if (btn) {
         btn.disabled = false;
@@ -643,30 +673,6 @@
   btnAtualizarDiagnostico?.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (window.__IS_CLOUD__ && window.LocalBridge) {
-      const btn = btnAtualizarDiagnostico;
-      const labelOriginal = btn?.textContent || 'Atualizar';
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Atualizando…';
-      }
-      const respPromise = window.LocalBridge.localFetch('/local/diagnostico/atualizar', { method: 'POST' });
-      respPromise
-        .then((r) => r.json())
-        .then((data) => renderDiagnostico(data))
-        .catch(() => {
-          if (diagnosticoResumoCurto) {
-            diagnosticoResumoCurto.textContent = 'Não foi possível carregar o diagnóstico.';
-          }
-        })
-        .finally(() => {
-          if (btn) {
-            btn.disabled = false;
-            btn.textContent = labelOriginal;
-          }
-        });
-      return;
-    }
     carregarDiagnostico(true);
   });
   {% if not is_cloud %}
@@ -742,23 +748,29 @@
 
     const capturaAtiva = ['executando', 'pausado'].includes(job.status);
     if (!capturaAtiva) {
-      conectarSSE(false);
-      pararPolling();
+      conectarProgresso(false);
       atualizarBotoes('');
       form.querySelectorAll('input').forEach(i => { i.disabled = false; });
     }
   }
 
-  function conectarSSE(ativo) {
+  function conectarProgresso(ativo) {
+    if (!ativo) {
+      pararPolling();
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+      return;
+    }
+    iniciarPolling();
+    if (window.__IS_CLOUD__) {
+      return;
+    }
     if (eventSource) {
       eventSource.close();
       eventSource = null;
     }
-    if (!ativo) {
-      pararPolling();
-      return;
-    }
-    iniciarPolling();
     eventSource = new EventSource(apiUrl('/captura/eventos'));
     eventSource.onmessage = (ev) => {
       try {
@@ -766,7 +778,13 @@
       } catch (e) { /* ignore */ }
     };
     eventSource.onerror = () => {
-      setTimeout(() => conectarSSE(true), 3000);
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+      setTimeout(() => {
+        if (!pollTimer) conectarProgresso(true);
+      }, 3000);
     };
   }
 
@@ -778,7 +796,7 @@
       mostrarAlerta(data.detail || 'Não foi possível executar a ação.');
       return;
     }
-    conectarSSE(true);
+    conectarProgresso(true);
     const status = await apiFetch('/captura/status').then(r => r.json());
     renderStatus(status);
   }
@@ -807,7 +825,7 @@
     if (data.avisos && data.avisos.length) {
       mostrarAviso(data.avisos.join(' '));
     }
-    conectarSSE(true);
+    conectarProgresso(true);
     const status = await apiFetch('/captura/status').then(r => r.json());
     renderStatus(status);
   });
@@ -818,35 +836,19 @@
     if (confirm('Cancelar a captura em andamento?')) postAcao('/captura/cancelar');
   });
 
-  {% if job_ativo %}
-  iniciarPolling();
-  conectarSSE(true);
+  {% if job_ativo and status_inicial %}
   renderStatus({{ status_inicial | tojson }});
+  {% if not is_cloud %}
+  conectarProgresso(true);
+  {% elif diagnosticoResumoCurto %}
+  diagnosticoResumoCurto.textContent = 'Captura em andamento — clique em Atualizar para acompanhar em tempo real.';
+  {% endif %}
   {% elif is_cloud %}
-  function iniciarCapturaCloud() {
-    carregarDiagnostico(false);
-    apiFetch('/captura/status').then((r) => r.json()).then((data) => {
-      if (data && data.job) {
-        renderStatus(data);
-        if (['executando', 'pausado'].includes(data.job.status)) {
-          conectarSSE(true);
-        }
-      }
-    }).catch(() => {});
+  if (diagnosticoResumoCurto) {
+    diagnosticoResumoCurto.textContent = 'Clique em Atualizar para conectar ao agente local.';
   }
-  document.addEventListener('conector-status', (e) => {
-    if (e.detail?.online) iniciarCapturaCloud();
-  });
-  if (window.LocalBridge?.isConectorOnline?.()) {
-    iniciarCapturaCloud();
-  } else if (painelDiagnostico) {
-    painelDiagnostico.hidden = false;
-    if (diagnosticoResumoCurto) {
-      diagnosticoResumoCurto.textContent = 'Execute iniciar.bat neste PC para capturar notas.';
-    }
-    diagnosticoPronto = false;
-    atualizarBotaoIniciar();
-  }
+  diagnosticoPronto = false;
+  atualizarBotaoIniciar();
   {% endif %}
 </script>
 {% endblock %}

@@ -216,4 +216,42 @@
       painelConectar.hidden = false;
     }
   });
+
+  const panambiForm = document.querySelector('.panambi-form');
+  panambiForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    mostrarErro('');
+    try {
+      const resp = await window.LocalBridge.localFetch('/local/certificados/panambi', {
+        method: 'POST',
+        body: new FormData(panambiForm),
+      });
+      if (!resp.ok) {
+        let msg = 'Falha ao salvar credenciais Panambi.';
+        try {
+          const err = await resp.json();
+          if (err.detail) msg = typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail);
+        } catch (_e) { /* ignore */ }
+        throw new Error(msg);
+      }
+      const data = await resp.json();
+      aplicarPayload(data);
+      const modal = document.getElementById('panambi-modal');
+      if (modal) {
+        modal.hidden = true;
+        modal.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('modal-open');
+      }
+      if (data.mensagem && alertaErro) {
+        alertaErro.className = 'alert alert-sucesso page-alert-inline';
+        alertaErro.textContent = data.mensagem;
+        alertaErro.hidden = false;
+      }
+    } catch (err) {
+      if (alertaErro) {
+        alertaErro.className = 'alert alert-erro page-alert-inline';
+      }
+      mostrarErro(err?.message || 'Erro ao salvar Panambi.');
+    }
+  });
 })();

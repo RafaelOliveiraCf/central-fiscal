@@ -30,7 +30,7 @@ from app.services.certificados.windows import (
     obter_certificados_contador,
     vincular_certificados_empresas,
 )
-from app.services.configuracao.panambi import obter_configuracao_panambi, panambi_configurado
+from app.services.configuracao.panambi import obter_configuracao_panambi, panambi_configurado, salvar_credenciais_panambi
 from app.services.empresas.captura import listar_empresas_elegiveis
 from app.services.relatorios.retencoes import gerar_relatorio_retencoes_excel
 from app.services.sistema.validacoes import obter_diagnostico
@@ -132,6 +132,39 @@ async def api_desmarcar_contador(thumbprint: str, db: Session = Depends(get_db))
     if not ok:
         raise HTTPException(status_code=400, detail=mensagem)
     return {"ok": True, "mensagem": mensagem, **_montar_payload_certificados(db, todos=True)}
+
+
+@router.post("/certificados/panambi")
+async def api_salvar_panambi(
+    db: Session = Depends(get_db),
+    panambi_username: str = Form(""),
+    panambi_password: str = Form(""),
+    panambi_cadastro: str = Form(""),
+    panambi_serie: str = Form("1"),
+):
+    contadores = obter_certificados_contador(db)
+    if not contadores:
+        raise HTTPException(
+            status_code=400,
+            detail="Marque um certificado como contador antes de configurar o Panambi.",
+        )
+    if not panambi_username.strip():
+        raise HTTPException(status_code=400, detail="Informe o usuário do Atende.Net.")
+    registro = obter_configuracao_panambi(db)
+    if not panambi_password.strip() and not (registro and registro.password):
+        raise HTTPException(status_code=400, detail="Informe a senha do Atende.Net.")
+    salvar_credenciais_panambi(
+        db,
+        username=panambi_username,
+        password=panambi_password,
+        cadastro=panambi_cadastro,
+        serie=panambi_serie,
+    )
+    return {
+        "ok": True,
+        "mensagem": "Credenciais Panambi salvas com sucesso.",
+        **_montar_payload_certificados(db, todos=True),
+    }
 
 
 @router.get("/captura/elegiveis")

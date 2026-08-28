@@ -123,6 +123,12 @@
     event.preventDefault();
     erroEl.hidden = true;
 
+    if (window.__IS_CLOUD__ && window.LocalBridge && !window.LocalBridge.isConectorOnline()) {
+      erroEl.textContent = "Conector local offline. Execute instalar-agente.bat neste PC e tente novamente.";
+      erroEl.hidden = false;
+      return;
+    }
+
     if (btn) {
       btn.disabled = true;
       if (btnLabel) btnLabel.textContent = "Gerando…";
@@ -172,7 +178,10 @@
       link.click();
       URL.revokeObjectURL(link.href);
     } catch (err) {
-      erroEl.textContent = err.message || "Erro ao gerar relatório.";
+      const offline = window.__IS_CLOUD__ && window.LocalBridge && !window.LocalBridge.isConectorOnline?.();
+      erroEl.textContent = offline
+        ? "Conector local offline. Execute instalar-agente.bat neste PC."
+        : (err.message || "Erro ao gerar relatório.");
       erroEl.hidden = false;
     } finally {
       if (btn) {
